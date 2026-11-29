@@ -75,3 +75,31 @@ _Avoid_: swagger, docs, schema
 **API reference**:
 The human-readable page rendered from the API spec, for browsing and trying endpoints.
 _Avoid_: swagger, docs, API docs
+
+**Transaction**:
+A single record of money a User received or spent, in whole Indonesian rupiah and always a positive amount. Belongs to exactly one User and one Category, and carries the date it happened plus an optional note. Its direction comes from its Category.
+_Avoid_: log, entry, cash flow, mutasi, record
+
+**Direction**:
+Whether money came in or went out: exactly one of **Income** or **Expense**. Held by a Category, inherited by its Transactions.
+_Avoid_: type, kind, sign
+
+**Income**:
+The Direction of money a User received.
+_Avoid_: pemasukkan, revenue, credit
+
+**Expense**:
+The Direction of money a User spent.
+_Avoid_: pengeluaran, cost, debit
+
+**Category**:
+A User's own label for grouping Transactions, with a fixed Direction (e.g. "Gaji" is Income, "Makan" is Expense). Never shared between Users.
+_Avoid_: tag, label, group
+
+**Transaction date**:
+The calendar day a Transaction happened, chosen by the User and defaulting to today in Asia/Jakarta. Decides which month the Transaction belongs to, regardless of when it was recorded.
+_Avoid_: created date, timestamp
+
+**Monthly summary**:
+For one User and one month: total Income, total Expense, their difference (net), and the total per Category.
+_Avoid_: report, recap, statement
