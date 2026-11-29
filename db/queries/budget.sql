@@ -61,3 +61,12 @@ SELECT count(*) FROM budget.transactions t
 WHERE t.username = $1
   AND t.transaction_date >= sqlc.arg(from_date) AND t.transaction_date < sqlc.arg(to_date)
   AND (sqlc.narg(category_id)::uuid IS NULL OR t.category_id = sqlc.narg(category_id));
+
+-- name: MonthlySummary :many
+SELECT c.id AS category_id, c.name AS category_name, c.direction AS category_direction,
+       sum(t.amount)::bigint AS total
+FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+WHERE t.username = $1
+  AND t.transaction_date >= sqlc.arg(from_date) AND t.transaction_date < sqlc.arg(to_date)
+GROUP BY c.id, c.name, c.direction
+ORDER BY total DESC, lower(c.name), c.id;

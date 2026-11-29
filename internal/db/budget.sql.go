@@ -295,6 +295,54 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 	return items, nil
 }
 
+const monthlySummary = `-- name: MonthlySummary :many
+SELECT c.id AS category_id, c.name AS category_name, c.direction AS category_direction,
+       sum(t.amount)::bigint AS total
+FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+WHERE t.username = $1
+  AND t.transaction_date >= $2 AND t.transaction_date < $3
+GROUP BY c.id, c.name, c.direction
+ORDER BY total DESC, lower(c.name), c.id
+`
+
+type MonthlySummaryParams struct {
+	Username string
+	FromDate pgtype.Date
+	ToDate   pgtype.Date
+}
+
+type MonthlySummaryRow struct {
+	CategoryID        pgtype.UUID
+	CategoryName      string
+	CategoryDirection string
+	Total             int64
+}
+
+func (q *Queries) MonthlySummary(ctx context.Context, arg MonthlySummaryParams) ([]MonthlySummaryRow, error) {
+	rows, err := q.db.Query(ctx, monthlySummary, arg.Username, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonthlySummaryRow
+	for rows.Next() {
+		var i MonthlySummaryRow
+		if err := rows.Scan(
+			&i.CategoryID,
+			&i.CategoryName,
+			&i.CategoryDirection,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateCategory = `-- name: UpdateCategory :one
 UPDATE budget.categories
 SET name = COALESCE($3, name),
