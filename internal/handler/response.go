@@ -20,6 +20,8 @@ const (
 	CodeUserPending        = "user_pending"
 	CodeUserNotPending     = "user_not_pending"
 	CodeUserNotFound       = "user_not_found"
+	CodeCategoryNameTaken  = "category_name_taken"
+	CodeCategoryNotFound   = "category_not_found"
 )
 
 // Envelope is the shape of every /api/v1 response. Code is the stable contract

@@ -310,6 +310,121 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Envelope" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/budget/categories:
+    get:
+      summary: List own Categories
+      description: All of the caller's Categories, unpaginated; `data` is `[]` when there are none. Other Users' Categories are never visible, Superadmins included.
+      operationId: listCategories
+      tags: [Budget]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Category" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    post:
+      summary: Create a Category
+      operationId: createCategory
+      tags: [Budget]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CategoryCreate" }
+      responses:
+        "201":
+          description: "Code `ok` with the new Category."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Category" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "Code `category_name_taken`: the name exists for this Direction, ignoring letter case."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/budget/categories/{id}:
+    patch:
+      summary: Update a Category
+      description: Partial update; omitted fields are left unchanged.
+      operationId: updateCategory
+      tags: [Budget]
+      security: [{ session: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CategoryUpdate" }
+      responses:
+        "200":
+          description: "Code `ok` with the updated Category."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Category" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: "Code `category_not_found`: unknown id, malformed id or another User's Category."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "409":
+          description: "Code `category_name_taken`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      summary: Delete a Category
+      operationId: deleteCategory
+      tags: [Budget]
+      security: [{ session: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: "Code `ok`, no payload."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: "Code `category_not_found`: unknown id, malformed id or another User's Category."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "500": { $ref: "#/components/responses/InternalError" }
 components:
   securitySchemes:
     session:
@@ -335,6 +450,30 @@ components:
         - user_pending
         - user_not_pending
         - user_not_found
+        - category_name_taken
+        - category_not_found
+    Category:
+      type: object
+      required: [id, name, direction, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 50 }
+        direction: { $ref: "#/components/schemas/Direction" }
+        created_at: { type: string, format: date-time }
+    CategoryCreate:
+      type: object
+      required: [name, direction]
+      properties:
+        name: { type: string, description: Trimmed; 1 to 50 characters. Unique per User and Direction, ignoring letter case. }
+        direction: { $ref: "#/components/schemas/Direction" }
+    CategoryUpdate:
+      type: object
+      properties:
+        name: { type: string, description: Trimmed; 1 to 50 characters. }
+        direction: { $ref: "#/components/schemas/Direction" }
+    Direction:
+      type: string
+      enum: [income, expense]
     Envelope:
       type: object
       required: [code]

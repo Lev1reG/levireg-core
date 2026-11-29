@@ -26,6 +26,15 @@ type AuthUser struct {
 	ApprovedAt   pgtype.Timestamptz
 }
 
+type BudgetCategory struct {
+	ID        pgtype.UUID
+	Username  string
+	Name      string
+	Direction string
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 type Example struct {
 	ID        int64
 	Name      string

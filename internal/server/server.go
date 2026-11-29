@@ -51,6 +51,14 @@ func New(log *zap.Logger, addr string, pool DB, origins []string) *http.Server {
 				r.Get("/me", a.Me)
 			})
 		})
+		r.Route("/budget", func(r chi.Router) {
+			b := handler.Budget{Q: q}
+			r.Use(a.Require)
+			r.Get("/categories", b.ListCategories)
+			r.Post("/categories", b.CreateCategory)
+			r.Patch("/categories/{id}", b.UpdateCategory)
+			r.Delete("/categories/{id}", b.DeleteCategory)
+		})
 		r.Group(func(r chi.Router) {
 			r.Use(a.Require, handler.RequireSuperadmin)
 			r.Post("/users", a.CreateUser)
