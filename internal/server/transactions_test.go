@@ -139,6 +139,9 @@ func TestTransactionIsolation(t *testing.T) {
 	if _, got, total := e.listTx(bt, "?month=2026-11"); len(got) != 0 || total != 0 {
 		t.Fatalf("bob sees %v", got)
 	}
+	if _, got, total := e.listTx(bt, "?date=2026-11-01"); len(got) != 0 || total != 0 {
+		t.Fatalf("bob sees %v by date", got)
+	}
 	if _, got, _ := e.listTx(at, "?month=2026-11"); len(got) != 1 || got[0].Amount != 7 {
 		t.Fatalf("alice's transaction changed: %+v", got)
 	}
@@ -184,12 +187,38 @@ func TestListTransactions(t *testing.T) {
 		t.Fatalf("past end: %d total=%d %s", r.Status, total, r.Raw)
 	}
 
-	for _, q := range []string{"", "?month=2026-1", "?month=2026-13", "?month=nope"} {
+	for _, q := range []string{"", "?month=2026-1", "?month=2026-13", "?month=nope", "?month=2026-11&date=2026-11-30"} {
 		r := e.do("GET", txPath+q, tok, nil)
 		want(t, r, 422, "validation_failed")
 		if r.Errors["month"] == "" {
 			t.Fatalf("%q: errors = %v", q, r.Errors)
 		}
+	}
+	for _, q := range []string{"?date=2026-02-30", "?date=2026-1-05", "?date=nope", "?date=2026-11", "?date="} {
+		r := e.do("GET", txPath+q, tok, nil)
+		want(t, r, 422, "validation_failed")
+		if r.Errors["date"] == "" {
+			t.Fatalf("%q: errors = %v", q, r.Errors)
+		}
+	}
+
+	// date narrows to one day, same order, filters and pagination as month.
+	e2 := add(pay, "2026-11-30", 8)
+	_, got, total = e.listTx(tok, "?date=2026-11-30")
+	if total != 3 || len(got) != 3 || got[0].ID != e2.ID || got[1].ID != c.ID || got[2].ID != b.ID {
+		t.Fatalf("date: total=%d %+v", total, got)
+	}
+	_, got, total = e.listTx(tok, "?date=2026-11-30&category_id="+pay.ID)
+	if total != 2 || len(got) != 2 || got[0].ID != e2.ID || got[1].ID != b.ID {
+		t.Fatalf("date+category: total=%d %+v", total, got)
+	}
+	_, got, total = e.listTx(tok, "?date=2026-11-30&per_page=2&page=2")
+	if total != 3 || len(got) != 1 || got[0].ID != b.ID {
+		t.Fatalf("date page 2: total=%d %+v", total, got)
+	}
+	r, got, total = e.listTx(tok, "?date=2026-11-20")
+	if r.Status != 200 || total != 0 || len(got) != 0 || !strings.Contains(string(r.Raw), `"data":[]`) {
+		t.Fatalf("empty day: %d %s", r.Status, r.Raw)
 	}
 	want(t, e.do("GET", txPath+"?month=2026-11&category_id=x", tok, nil), 422, "validation_failed")
 	if _, got, total := e.listTx(tok, "?month=2026-11&category_id=00000000-0000-4000-8000-000000000000"); len(got) != 0 || total != 0 {

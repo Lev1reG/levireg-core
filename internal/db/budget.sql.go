@@ -99,6 +99,49 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 	return i, err
 }
 
+const dailyTotals = `-- name: DailyTotals :many
+SELECT t.transaction_date AS date,
+       (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'income'), 0))::bigint AS total_income,
+       (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'expense'), 0))::bigint AS total_expense
+FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+WHERE t.username = $1
+  AND t.transaction_date >= $2 AND t.transaction_date < $3
+GROUP BY t.transaction_date
+ORDER BY t.transaction_date DESC
+`
+
+type DailyTotalsParams struct {
+	Username string
+	FromDate pgtype.Date
+	ToDate   pgtype.Date
+}
+
+type DailyTotalsRow struct {
+	Date         pgtype.Date
+	TotalIncome  int64
+	TotalExpense int64
+}
+
+func (q *Queries) DailyTotals(ctx context.Context, arg DailyTotalsParams) ([]DailyTotalsRow, error) {
+	rows, err := q.db.Query(ctx, dailyTotals, arg.Username, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DailyTotalsRow
+	for rows.Next() {
+		var i DailyTotalsRow
+		if err := rows.Scan(&i.Date, &i.TotalIncome, &i.TotalExpense); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteCategory = `-- name: DeleteCategory :execrows
 DELETE FROM budget.categories WHERE id = $1 AND username = $2
 `

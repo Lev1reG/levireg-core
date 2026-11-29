@@ -70,3 +70,13 @@ WHERE t.username = $1
   AND t.transaction_date >= sqlc.arg(from_date) AND t.transaction_date < sqlc.arg(to_date)
 GROUP BY c.id, c.name, c.direction
 ORDER BY total DESC, lower(c.name), c.id;
+
+-- name: DailyTotals :many
+SELECT t.transaction_date AS date,
+       (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'income'), 0))::bigint AS total_income,
+       (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'expense'), 0))::bigint AS total_expense
+FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+WHERE t.username = $1
+  AND t.transaction_date >= sqlc.arg(from_date) AND t.transaction_date < sqlc.arg(to_date)
+GROUP BY t.transaction_date
+ORDER BY t.transaction_date DESC;

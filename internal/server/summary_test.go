@@ -21,6 +21,14 @@ type summary struct {
 	Net          int64         `json:"net"`
 	Income       []summaryLine `json:"income"`
 	Expense      []summaryLine `json:"expense"`
+	Daily        []dailyTotal  `json:"daily"`
+}
+
+type dailyTotal struct {
+	Date         string `json:"date"`
+	TotalIncome  int64  `json:"total_income"`
+	TotalExpense int64  `json:"total_expense"`
+	Net          int64  `json:"net"`
 }
 
 func (e *testEnv) summary(token, month string) summary {
@@ -90,10 +98,37 @@ func TestMonthlySummary(t *testing.T) {
 		t.Fatalf("empty month %s", r.Data)
 	}
 
+	// Daily totals: sparse, newest first, own Transactions only, sums match month.
+	wantDaily := []dailyTotal{
+		{"2026-11-30", 0, 50, -50},
+		{"2026-11-25", 1000, 0, 1000},
+		{"2026-11-15", 0, 500, -500},
+		{"2026-11-01", 0, 100, -100},
+	}
+	if len(s.Daily) != len(wantDaily) {
+		t.Fatalf("daily %+v", s.Daily)
+	}
+	var inc, exp int64
+	for i, d := range s.Daily {
+		if d != wantDaily[i] {
+			t.Fatalf("daily[%d] = %+v, want %+v", i, d, wantDaily[i])
+		}
+		inc, exp = inc+d.TotalIncome, exp+d.TotalExpense
+	}
+	if inc != s.TotalIncome || exp != s.TotalExpense {
+		t.Fatalf("daily sums %d/%d vs %+v", inc, exp, s)
+	}
+	if string(raw["daily"]) != "[]" {
+		t.Fatalf("empty month daily = %s", raw["daily"])
+	}
+
 	// Moving a Transaction to a Category of the other Direction moves its total.
 	tx := e.newTx(tok, map[string]any{"category_id": food.ID, "amount": 300, "date": "2026-11-10"})
 	want(t, e.do("PATCH", txPath+"/"+tx.ID, tok, map[string]any{"category_id": pay.ID}), 200, "ok")
 	if s = e.summary(tok, "2026-11"); s.TotalIncome != 1300 || s.TotalExpense != 650 || s.Net != 650 {
 		t.Fatalf("after move %+v", s)
+	}
+	if d := s.Daily[3]; d.Date != "2026-11-10" || d.TotalIncome != 300 || d.TotalExpense != 0 {
+		t.Fatalf("daily after move %+v", s.Daily)
 	}
 }

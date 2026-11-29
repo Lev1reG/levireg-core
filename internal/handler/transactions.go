@@ -228,16 +228,32 @@ func (b Budget) DeleteTransaction(w http.ResponseWriter, r *http.Request) {
 	WriteCode(w, http.StatusOK, CodeOK, "deleted")
 }
 
-// ListTransactions serves GET /budget/transactions?month=YYYY-MM.
+// ListTransactions serves GET /budget/transactions with exactly one of
+// month=YYYY-MM or date=YYYY-MM-DD.
 func (b Budget) ListTransactions(w http.ResponseWriter, r *http.Request) {
 	p, errs := ParsePagination(r)
 	if errs == nil {
 		errs = map[string]string{}
 	}
 	q := r.URL.Query()
-	month, err := time.Parse("2006-01", q.Get("month"))
-	if err != nil {
-		errs["month"] = "is required as YYYY-MM"
+	var from, to pgtype.Date
+	switch {
+	case q.Has("month") == q.Has("date"):
+		errs["month"] = "exactly one of month (YYYY-MM) or date (YYYY-MM-DD) is required"
+	case q.Has("month"):
+		if month, err := time.Parse("2006-01", q.Get("month")); err != nil {
+			errs["month"] = "is required as YYYY-MM"
+		} else {
+			from = pgtype.Date{Time: month, Valid: true}
+			to = pgtype.Date{Time: month.AddDate(0, 1, 0), Valid: true}
+		}
+	default:
+		if day, err := time.Parse(time.DateOnly, q.Get("date")); err != nil {
+			errs["date"] = "must be a valid date as YYYY-MM-DD"
+		} else {
+			from = pgtype.Date{Time: day, Valid: true}
+			to = pgtype.Date{Time: day.AddDate(0, 0, 1), Valid: true}
+		}
 	}
 	var category pgtype.UUID
 	if v := q.Get("category_id"); v != "" && category.Scan(v) != nil {
@@ -248,8 +264,6 @@ func (b Budget) ListTransactions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := currentUser(r).Username
-	from := pgtype.Date{Time: month, Valid: true}
-	to := pgtype.Date{Time: month.AddDate(0, 1, 0), Valid: true}
 	total, err := b.Q.CountTransactions(r.Context(), db.CountTransactionsParams{
 		Username: user, FromDate: from, ToDate: to, CategoryID: category,
 	})
