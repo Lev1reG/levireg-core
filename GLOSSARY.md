@@ -101,5 +101,9 @@ The calendar day a Transaction happened, chosen by the User and defaulting to to
 _Avoid_: created date, timestamp
 
 **Monthly summary**:
-For one User and one month: total Income, total Expense, their difference (net), and the total per Category.
+For one User and one month: total Income, total Expense, their difference (net), the total per Category, and the Daily total for each day that has a Transaction.
 _Avoid_: report, recap, statement
+
+**Daily total**:
+For one User and one Transaction date: total Income, total Expense and their difference (net). Part of a Monthly summary; days without a Transaction have none.
+_Avoid_: daily activity, aktivitas, daily recap
