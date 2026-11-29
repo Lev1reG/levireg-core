@@ -79,6 +79,10 @@ func categoryNotFound(w http.ResponseWriter) {
 	WriteError(w, http.StatusNotFound, CodeCategoryNotFound, "category not found", nil)
 }
 
+func writeCategoryInUse(w http.ResponseWriter) {
+	WriteError(w, http.StatusConflict, CodeCategoryInUse, "category has transactions", nil)
+}
+
 // pathID parses the {id} path parameter; ok is false for a malformed UUID.
 func pathID(r *http.Request) (id pgtype.UUID, ok bool) {
 	return id, id.Scan(chi.URLParam(r, "id")) == nil
@@ -141,6 +145,8 @@ func (b Budget) respondCategory(w http.ResponseWriter, r *http.Request, status i
 		categoryNotFound(w)
 	case isNameTaken(err):
 		WriteError(w, http.StatusConflict, CodeCategoryNameTaken, "category name already used for this direction", nil)
+	case categoryInUse(err):
+		writeCategoryInUse(w)
 	case err != nil:
 		serverError(w, r, err)
 	default:
@@ -156,6 +162,10 @@ func (b Budget) DeleteCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, err := b.Q.DeleteCategory(r.Context(), db.DeleteCategoryParams{ID: id, Username: currentUser(r).Username})
+	if categoryInUse(err) {
+		writeCategoryInUse(w)
+		return
+	}
 	if err != nil {
 		serverError(w, r, err)
 		return

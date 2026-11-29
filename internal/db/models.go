@@ -35,6 +35,17 @@ type BudgetCategory struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type BudgetTransaction struct {
+	ID              pgtype.UUID
+	Username        string
+	CategoryID      pgtype.UUID
+	Amount          int64
+	TransactionDate pgtype.Date
+	Note            pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
 type Example struct {
 	ID        int64
 	Name      string

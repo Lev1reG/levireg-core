@@ -11,6 +11,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countTransactions = `-- name: CountTransactions :one
+SELECT count(*) FROM budget.transactions t
+WHERE t.username = $1
+  AND t.transaction_date >= $2 AND t.transaction_date < $3
+  AND ($4::uuid IS NULL OR t.category_id = $4)
+`
+
+type CountTransactionsParams struct {
+	Username   string
+	FromDate   pgtype.Date
+	ToDate     pgtype.Date
+	CategoryID pgtype.UUID
+}
+
+func (q *Queries) CountTransactions(ctx context.Context, arg CountTransactionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countTransactions,
+		arg.Username,
+		arg.FromDate,
+		arg.ToDate,
+		arg.CategoryID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createCategory = `-- name: CreateCategory :one
 INSERT INTO budget.categories (username, name, direction)
 VALUES ($1, $2, $3)
@@ -37,6 +63,42 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 	return i, err
 }
 
+const createTransaction = `-- name: CreateTransaction :one
+INSERT INTO budget.transactions (username, category_id, amount, transaction_date, note)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, username, category_id, amount, transaction_date, note, created_at, updated_at
+`
+
+type CreateTransactionParams struct {
+	Username        string
+	CategoryID      pgtype.UUID
+	Amount          int64
+	TransactionDate pgtype.Date
+	Note            pgtype.Text
+}
+
+func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionParams) (BudgetTransaction, error) {
+	row := q.db.QueryRow(ctx, createTransaction,
+		arg.Username,
+		arg.CategoryID,
+		arg.Amount,
+		arg.TransactionDate,
+		arg.Note,
+	)
+	var i BudgetTransaction
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.CategoryID,
+		&i.Amount,
+		&i.TransactionDate,
+		&i.Note,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteCategory = `-- name: DeleteCategory :execrows
 DELETE FROM budget.categories WHERE id = $1 AND username = $2
 `
@@ -52,6 +114,85 @@ func (q *Queries) DeleteCategory(ctx context.Context, arg DeleteCategoryParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteTransaction = `-- name: DeleteTransaction :execrows
+DELETE FROM budget.transactions WHERE id = $1 AND username = $2
+`
+
+type DeleteTransactionParams struct {
+	ID       pgtype.UUID
+	Username string
+}
+
+func (q *Queries) DeleteTransaction(ctx context.Context, arg DeleteTransactionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTransaction, arg.ID, arg.Username)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getCategory = `-- name: GetCategory :one
+SELECT id, username, name, direction, created_at, updated_at FROM budget.categories WHERE id = $1 AND username = $2
+`
+
+type GetCategoryParams struct {
+	ID       pgtype.UUID
+	Username string
+}
+
+func (q *Queries) GetCategory(ctx context.Context, arg GetCategoryParams) (BudgetCategory, error) {
+	row := q.db.QueryRow(ctx, getCategory, arg.ID, arg.Username)
+	var i BudgetCategory
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Name,
+		&i.Direction,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getTransaction = `-- name: GetTransaction :one
+SELECT t.id, t.category_id, t.amount, t.transaction_date, t.note, t.created_at,
+       c.name AS category_name, c.direction AS category_direction
+FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+WHERE t.id = $1 AND t.username = $2
+`
+
+type GetTransactionParams struct {
+	ID       pgtype.UUID
+	Username string
+}
+
+type GetTransactionRow struct {
+	ID                pgtype.UUID
+	CategoryID        pgtype.UUID
+	Amount            int64
+	TransactionDate   pgtype.Date
+	Note              pgtype.Text
+	CreatedAt         pgtype.Timestamptz
+	CategoryName      string
+	CategoryDirection string
+}
+
+func (q *Queries) GetTransaction(ctx context.Context, arg GetTransactionParams) (GetTransactionRow, error) {
+	row := q.db.QueryRow(ctx, getTransaction, arg.ID, arg.Username)
+	var i GetTransactionRow
+	err := row.Scan(
+		&i.ID,
+		&i.CategoryID,
+		&i.Amount,
+		&i.TransactionDate,
+		&i.Note,
+		&i.CreatedAt,
+		&i.CategoryName,
+		&i.CategoryDirection,
+	)
+	return i, err
 }
 
 const listCategories = `-- name: ListCategories :many
@@ -76,6 +217,73 @@ func (q *Queries) ListCategories(ctx context.Context, username string) ([]Budget
 			&i.Direction,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTransactions = `-- name: ListTransactions :many
+SELECT t.id, t.category_id, t.amount, t.transaction_date, t.note, t.created_at,
+       c.name AS category_name, c.direction AS category_direction
+FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+WHERE t.username = $1
+  AND t.transaction_date >= $2 AND t.transaction_date < $3
+  AND ($4::uuid IS NULL OR t.category_id = $4)
+ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC
+LIMIT $6 OFFSET $5
+`
+
+type ListTransactionsParams struct {
+	Username   string
+	FromDate   pgtype.Date
+	ToDate     pgtype.Date
+	CategoryID pgtype.UUID
+	PageOffset int32
+	PageLimit  int32
+}
+
+type ListTransactionsRow struct {
+	ID                pgtype.UUID
+	CategoryID        pgtype.UUID
+	Amount            int64
+	TransactionDate   pgtype.Date
+	Note              pgtype.Text
+	CreatedAt         pgtype.Timestamptz
+	CategoryName      string
+	CategoryDirection string
+}
+
+func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsParams) ([]ListTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, listTransactions,
+		arg.Username,
+		arg.FromDate,
+		arg.ToDate,
+		arg.CategoryID,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTransactionsRow
+	for rows.Next() {
+		var i ListTransactionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CategoryID,
+			&i.Amount,
+			&i.TransactionDate,
+			&i.Note,
+			&i.CreatedAt,
+			&i.CategoryName,
+			&i.CategoryDirection,
 		); err != nil {
 			return nil, err
 		}
@@ -120,4 +328,40 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateTransaction = `-- name: UpdateTransaction :one
+UPDATE budget.transactions
+SET category_id = COALESCE($3, category_id),
+    amount = COALESCE($4, amount),
+    transaction_date = COALESCE($5, transaction_date),
+    note = CASE WHEN $6::bool THEN $7 ELSE note END,
+    updated_at = now()
+WHERE id = $1 AND username = $2
+RETURNING id
+`
+
+type UpdateTransactionParams struct {
+	ID              pgtype.UUID
+	Username        string
+	CategoryID      pgtype.UUID
+	Amount          pgtype.Int8
+	TransactionDate pgtype.Date
+	SetNote         bool
+	Note            pgtype.Text
+}
+
+func (q *Queries) UpdateTransaction(ctx context.Context, arg UpdateTransactionParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, updateTransaction,
+		arg.ID,
+		arg.Username,
+		arg.CategoryID,
+		arg.Amount,
+		arg.TransactionDate,
+		arg.SetNote,
+		arg.Note,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }

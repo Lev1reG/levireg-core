@@ -58,6 +58,10 @@ func New(log *zap.Logger, addr string, pool DB, origins []string) *http.Server {
 			r.Post("/categories", b.CreateCategory)
 			r.Patch("/categories/{id}", b.UpdateCategory)
 			r.Delete("/categories/{id}", b.DeleteCategory)
+			r.Get("/transactions", b.ListTransactions)
+			r.Post("/transactions", b.CreateTransaction)
+			r.Patch("/transactions/{id}", b.UpdateTransaction)
+			r.Delete("/transactions/{id}", b.DeleteTransaction)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(a.Require, handler.RequireSuperadmin)

@@ -18,3 +18,46 @@ RETURNING *;
 
 -- name: DeleteCategory :execrows
 DELETE FROM budget.categories WHERE id = $1 AND username = $2;
+
+-- name: GetCategory :one
+SELECT * FROM budget.categories WHERE id = $1 AND username = $2;
+
+-- name: CreateTransaction :one
+INSERT INTO budget.transactions (username, category_id, amount, transaction_date, note)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING *;
+
+-- name: UpdateTransaction :one
+UPDATE budget.transactions
+SET category_id = COALESCE(sqlc.narg(category_id), category_id),
+    amount = COALESCE(sqlc.narg(amount), amount),
+    transaction_date = COALESCE(sqlc.narg(transaction_date), transaction_date),
+    note = CASE WHEN sqlc.arg(set_note)::bool THEN sqlc.narg(note) ELSE note END,
+    updated_at = now()
+WHERE id = $1 AND username = $2
+RETURNING id;
+
+-- name: GetTransaction :one
+SELECT t.id, t.category_id, t.amount, t.transaction_date, t.note, t.created_at,
+       c.name AS category_name, c.direction AS category_direction
+FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+WHERE t.id = $1 AND t.username = $2;
+
+-- name: DeleteTransaction :execrows
+DELETE FROM budget.transactions WHERE id = $1 AND username = $2;
+
+-- name: ListTransactions :many
+SELECT t.id, t.category_id, t.amount, t.transaction_date, t.note, t.created_at,
+       c.name AS category_name, c.direction AS category_direction
+FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+WHERE t.username = $1
+  AND t.transaction_date >= sqlc.arg(from_date) AND t.transaction_date < sqlc.arg(to_date)
+  AND (sqlc.narg(category_id)::uuid IS NULL OR t.category_id = sqlc.narg(category_id))
+ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: CountTransactions :one
+SELECT count(*) FROM budget.transactions t
+WHERE t.username = $1
+  AND t.transaction_date >= sqlc.arg(from_date) AND t.transaction_date < sqlc.arg(to_date)
+  AND (sqlc.narg(category_id)::uuid IS NULL OR t.category_id = sqlc.narg(category_id));
