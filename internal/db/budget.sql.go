@@ -99,6 +99,32 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 	return i, err
 }
 
+const createWallet = `-- name: CreateWallet :one
+INSERT INTO budget.wallets (username, name, opening_balance)
+VALUES ($1, $2, $3)
+RETURNING id, username, name, opening_balance, created_at, updated_at
+`
+
+type CreateWalletParams struct {
+	Username       string
+	Name           string
+	OpeningBalance int64
+}
+
+func (q *Queries) CreateWallet(ctx context.Context, arg CreateWalletParams) (BudgetWallet, error) {
+	row := q.db.QueryRow(ctx, createWallet, arg.Username, arg.Name, arg.OpeningBalance)
+	var i BudgetWallet
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Name,
+		&i.OpeningBalance,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const dailyTotals = `-- name: DailyTotals :many
 SELECT t.transaction_date AS date,
        (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'income'), 0))::bigint AS total_income,
@@ -170,6 +196,23 @@ type DeleteTransactionParams struct {
 
 func (q *Queries) DeleteTransaction(ctx context.Context, arg DeleteTransactionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTransaction, arg.ID, arg.Username)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteWallet = `-- name: DeleteWallet :execrows
+DELETE FROM budget.wallets WHERE id = $1 AND username = $2
+`
+
+type DeleteWalletParams struct {
+	ID       pgtype.UUID
+	Username string
+}
+
+func (q *Queries) DeleteWallet(ctx context.Context, arg DeleteWalletParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWallet, arg.ID, arg.Username)
 	if err != nil {
 		return 0, err
 	}
@@ -338,6 +381,39 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 	return items, nil
 }
 
+const listWallets = `-- name: ListWallets :many
+SELECT id, username, name, opening_balance, created_at, updated_at FROM budget.wallets
+WHERE username = $1
+ORDER BY lower(name), id
+`
+
+func (q *Queries) ListWallets(ctx context.Context, username string) ([]BudgetWallet, error) {
+	rows, err := q.db.Query(ctx, listWallets, username)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BudgetWallet
+	for rows.Next() {
+		var i BudgetWallet
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Name,
+			&i.OpeningBalance,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const monthlySummary = `-- name: MonthlySummary :many
 SELECT c.id AS category_id, c.name AS category_name, c.direction AS category_direction,
        sum(t.amount)::bigint AS total
@@ -455,4 +531,39 @@ func (q *Queries) UpdateTransaction(ctx context.Context, arg UpdateTransactionPa
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const updateWallet = `-- name: UpdateWallet :one
+UPDATE budget.wallets
+SET name = COALESCE($3, name),
+    opening_balance = COALESCE($4, opening_balance),
+    updated_at = now()
+WHERE id = $1 AND username = $2
+RETURNING id, username, name, opening_balance, created_at, updated_at
+`
+
+type UpdateWalletParams struct {
+	ID             pgtype.UUID
+	Username       string
+	Name           pgtype.Text
+	OpeningBalance pgtype.Int8
+}
+
+func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (BudgetWallet, error) {
+	row := q.db.QueryRow(ctx, updateWallet,
+		arg.ID,
+		arg.Username,
+		arg.Name,
+		arg.OpeningBalance,
+	)
+	var i BudgetWallet
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Name,
+		&i.OpeningBalance,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

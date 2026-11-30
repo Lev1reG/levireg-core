@@ -70,9 +70,16 @@ func text(s *string) pgtype.Text {
 	return pgtype.Text{String: *s, Valid: true}
 }
 
-func isNameTaken(err error) bool {
+// isNameTaken reports a unique violation on the named index.
+func isNameTaken(err error, index string) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "categories_username_direction_name_key"
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == index
+}
+
+// isInUse reports a restrict or foreign-key violation: the row is still referenced.
+func isInUse(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "23001" || pgErr.Code == "23503")
 }
 
 func categoryNotFound(w http.ResponseWriter) {
@@ -143,9 +150,9 @@ func (b Budget) respondCategory(w http.ResponseWriter, r *http.Request, status i
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		categoryNotFound(w)
-	case isNameTaken(err):
+	case isNameTaken(err, "categories_username_direction_name_key"):
 		WriteError(w, http.StatusConflict, CodeCategoryNameTaken, "category name already used for this direction", nil)
-	case categoryInUse(err):
+	case isInUse(err):
 		writeCategoryInUse(w)
 	case err != nil:
 		serverError(w, r, err)
@@ -162,7 +169,7 @@ func (b Budget) DeleteCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, err := b.Q.DeleteCategory(r.Context(), db.DeleteCategoryParams{ID: id, Username: currentUser(r).Username})
-	if categoryInUse(err) {
+	if isInUse(err) {
 		writeCategoryInUse(w)
 		return
 	}

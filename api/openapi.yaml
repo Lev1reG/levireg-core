@@ -426,6 +426,113 @@ paths:
               schema: { $ref: "#/components/schemas/Envelope" }
         "409": { $ref: "#/components/responses/CategoryInUse" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/budget/wallets:
+    get:
+      summary: List own Wallets
+      description: All of the caller's Wallets ordered by name ignoring letter case, unpaginated; `data` is `[]` when there are none. Other Users' Wallets are never visible, Superadmins included.
+      operationId: listWallets
+      tags: [Budget]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Wallet" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    post:
+      summary: Create a Wallet
+      operationId: createWallet
+      tags: [Budget]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WalletCreate" }
+      responses:
+        "201":
+          description: "Code `ok` with the new Wallet."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Wallet" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "Code `wallet_name_taken`: the name exists for this User, ignoring letter case."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/budget/wallets/{id}:
+    patch:
+      summary: Update a Wallet
+      description: Partial update; omitted fields are left unchanged.
+      operationId: updateWallet
+      tags: [Budget]
+      security: [{ session: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WalletUpdate" }
+      responses:
+        "200":
+          description: "Code `ok` with the updated Wallet."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Wallet" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/WalletNotFound" }
+        "409":
+          description: "Code `wallet_name_taken`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      summary: Delete a Wallet
+      operationId: deleteWallet
+      tags: [Budget]
+      security: [{ session: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: "Code `ok`, no payload."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/WalletNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /api/v1/budget/summary:
     get:
       summary: Monthly summary
@@ -599,6 +706,8 @@ components:
         - category_not_found
         - category_in_use
         - transaction_not_found
+        - wallet_name_taken
+        - wallet_not_found
     Category:
       type: object
       required: [id, name, direction, created_at]
@@ -618,6 +727,26 @@ components:
       properties:
         name: { type: string, description: Trimmed; 1 to 50 characters. }
         direction: { $ref: "#/components/schemas/Direction" }
+    Wallet:
+      type: object
+      required: [id, name, opening_balance, balance, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 50 }
+        opening_balance: { type: integer, format: int64, minimum: -999999999999, maximum: 999999999999 }
+        balance: { type: integer, format: int64, description: Opening balance plus Income minus Expense Transactions; may be negative. }
+        created_at: { type: string, format: date-time }
+    WalletCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: Trimmed; 1 to 50 characters. Unique per User, ignoring letter case. }
+        opening_balance: { type: integer, format: int64, default: 0, minimum: -999999999999, maximum: 999999999999 }
+    WalletUpdate:
+      type: object
+      properties:
+        name: { type: string, description: Trimmed; 1 to 50 characters. }
+        opening_balance: { type: integer, format: int64, minimum: -999999999999, maximum: 999999999999 }
     Direction:
       type: string
       enum: [income, expense]
@@ -729,6 +858,11 @@ components:
           schema: { $ref: "#/components/schemas/Envelope" }
     CategoryInUse:
       description: "Code `category_in_use`: the Category has Transactions."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    WalletNotFound:
+      description: "Code `wallet_not_found`: unknown id, malformed id or another User's Wallet."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Envelope" }

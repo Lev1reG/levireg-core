@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Lev1reG/levireg-core/internal/db"
@@ -108,11 +107,6 @@ func (b *transactionBody) note() pgtype.Text {
 
 func transactionNotFound(w http.ResponseWriter) {
 	WriteError(w, http.StatusNotFound, CodeTransactionNotFound, "transaction not found", nil)
-}
-
-func categoryInUse(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && (pgErr.Code == "23001" || pgErr.Code == "23503") // direction trigger, or the RESTRICT foreign key
 }
 
 func unknownCategory(w http.ResponseWriter) {

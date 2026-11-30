@@ -80,3 +80,24 @@ WHERE t.username = $1
   AND t.transaction_date >= sqlc.arg(from_date) AND t.transaction_date < sqlc.arg(to_date)
 GROUP BY t.transaction_date
 ORDER BY t.transaction_date DESC;
+
+-- name: CreateWallet :one
+INSERT INTO budget.wallets (username, name, opening_balance)
+VALUES ($1, $2, $3)
+RETURNING *;
+
+-- name: ListWallets :many
+SELECT * FROM budget.wallets
+WHERE username = $1
+ORDER BY lower(name), id;
+
+-- name: UpdateWallet :one
+UPDATE budget.wallets
+SET name = COALESCE(sqlc.narg(name), name),
+    opening_balance = COALESCE(sqlc.narg(opening_balance), opening_balance),
+    updated_at = now()
+WHERE id = $1 AND username = $2
+RETURNING *;
+
+-- name: DeleteWallet :execrows
+DELETE FROM budget.wallets WHERE id = $1 AND username = $2;
