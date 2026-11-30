@@ -77,8 +77,20 @@ The human-readable page rendered from the API spec, for browsing and trying endp
 _Avoid_: swagger, docs, API docs
 
 **Transaction**:
-A single record of money a User received or spent, in whole Indonesian rupiah and always a positive amount. Belongs to exactly one User and one Category, and carries the date it happened plus an optional note. Its direction comes from its Category.
+A single record of money a User received or spent, in whole Indonesian rupiah and always a positive amount. Belongs to exactly one User, one Category and one Wallet, and carries the date it happened plus an optional note. Its direction comes from its Category. Moving money between a User's own Wallets is never a Transaction.
 _Avoid_: log, entry, cash flow, mutasi, record
+
+**Wallet**:
+A User's own place where money is held, such as a bank account, an e-wallet or cash. Income Transactions add to it and Expense Transactions take from it. Never shared between Users.
+_Avoid_: source, account, rekening, dompet, fund
+
+**Opening balance**:
+The amount a User says a Wallet held before any of its Transactions were recorded.
+_Avoid_: initial balance, saldo awal, starting amount
+
+**Wallet balance**:
+A Wallet's Opening balance plus the total of its Income Transactions minus the total of its Expense Transactions. May be negative.
+_Avoid_: saldo, current balance, funds
 
 **Direction**:
 Whether money came in or went out: exactly one of **Income** or **Expense**. Held by a Category, inherited by its Transactions.
@@ -101,7 +113,7 @@ The calendar day a Transaction happened, chosen by the User and defaulting to to
 _Avoid_: created date, timestamp
 
 **Monthly summary**:
-For one User and one month: total Income, total Expense, their difference (net), the total per Category, and the Daily total for each day that has a Transaction.
+For one User and one month: total Income, total Expense, their difference (net), the total per Category, the Income, Expense and net per Wallet that has a Transaction that month, and the Daily total for each day that has a Transaction.
 _Avoid_: report, recap, statement
 
 **Daily total**:
