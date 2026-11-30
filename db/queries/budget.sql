@@ -106,23 +106,15 @@ VALUES ($1, $2, $3)
 RETURNING id;
 
 -- name: ListWallets :many
-SELECT w.id, w.name, w.opening_balance, w.created_at,
-       (w.opening_balance + coalesce(sum(CASE c.direction WHEN 'income' THEN t.amount ELSE -t.amount END), 0))::bigint AS balance
-FROM budget.wallets w
-LEFT JOIN budget.transactions t ON t.wallet_id = w.id
-LEFT JOIN budget.categories c ON c.id = t.category_id
-WHERE w.username = $1
-GROUP BY w.id
-ORDER BY lower(w.name), w.id;
+SELECT id, name, opening_balance, created_at, balance
+FROM budget.wallet_balances
+WHERE username = $1
+ORDER BY lower(name), id;
 
 -- name: GetWallet :one
-SELECT w.id, w.name, w.opening_balance, w.created_at,
-       (w.opening_balance + coalesce(sum(CASE c.direction WHEN 'income' THEN t.amount ELSE -t.amount END), 0))::bigint AS balance
-FROM budget.wallets w
-LEFT JOIN budget.transactions t ON t.wallet_id = w.id
-LEFT JOIN budget.categories c ON c.id = t.category_id
-WHERE w.id = $1 AND w.username = $2
-GROUP BY w.id;
+SELECT id, name, opening_balance, created_at, balance
+FROM budget.wallet_balances
+WHERE id = $1 AND username = $2;
 
 -- name: UpdateWallet :one
 UPDATE budget.wallets

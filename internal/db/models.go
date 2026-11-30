@@ -56,6 +56,16 @@ type BudgetWallet struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type BudgetWalletBalance struct {
+	ID             pgtype.UUID
+	Username       string
+	Name           string
+	OpeningBalance int64
+	Balance        int64
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type Example struct {
 	ID        int64
 	Name      string
