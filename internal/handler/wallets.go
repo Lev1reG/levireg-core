@@ -23,9 +23,8 @@ type WalletJSON struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-func toWalletJSON(w db.BudgetWallet) WalletJSON {
-	// shortcut: no Transaction belongs to a Wallet yet, so balance is the Opening balance; compute it in SQL once they do.
-	return WalletJSON{ID: w.ID.String(), Name: w.Name, OpeningBalance: w.OpeningBalance, Balance: w.OpeningBalance, CreatedAt: w.CreatedAt.Time}
+func toWalletJSON(w db.GetWalletRow) WalletJSON {
+	return WalletJSON{ID: w.ID.String(), Name: w.Name, OpeningBalance: w.OpeningBalance, Balance: w.Balance, CreatedAt: w.CreatedAt.Time}
 }
 
 type walletBody struct {
@@ -67,7 +66,7 @@ func (b Budget) ListWallets(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]WalletJSON, len(rows))
 	for i, x := range rows {
-		items[i] = toWalletJSON(x)
+		items[i] = toWalletJSON(db.GetWalletRow(x))
 	}
 	Write(w, http.StatusOK, items)
 }
@@ -86,10 +85,10 @@ func (b Budget) CreateWallet(w http.ResponseWriter, r *http.Request) {
 	if body.OpeningBalance != nil {
 		opening = int64(*body.OpeningBalance)
 	}
-	x, err := b.Q.CreateWallet(r.Context(), db.CreateWalletParams{
+	id, err := b.Q.CreateWallet(r.Context(), db.CreateWalletParams{
 		Username: currentUser(r).Username, Name: *body.Name, OpeningBalance: opening,
 	})
-	b.respondWallet(w, r, http.StatusCreated, x, err)
+	b.respondWallet(w, r, http.StatusCreated, id, err)
 }
 
 // UpdateWallet serves PATCH /budget/wallets/{id}; omitted fields stay.
@@ -111,22 +110,29 @@ func (b Budget) UpdateWallet(w http.ResponseWriter, r *http.Request) {
 	if body.OpeningBalance != nil {
 		opening = pgtype.Int8{Int64: int64(*body.OpeningBalance), Valid: true}
 	}
-	x, err := b.Q.UpdateWallet(r.Context(), db.UpdateWalletParams{
+	updated, err := b.Q.UpdateWallet(r.Context(), db.UpdateWalletParams{
 		ID: id, Username: currentUser(r).Username, Name: text(body.Name), OpeningBalance: opening,
 	})
-	b.respondWallet(w, r, http.StatusOK, x, err)
+	b.respondWallet(w, r, http.StatusOK, updated, err)
 }
 
-func (b Budget) respondWallet(w http.ResponseWriter, r *http.Request, status int, x db.BudgetWallet, err error) {
+// respondWallet loads the Wallet with its balance and writes it, or the
+// failure in err when the preceding write did not succeed.
+func (b Budget) respondWallet(w http.ResponseWriter, r *http.Request, status int, id pgtype.UUID, err error) {
+	if err == nil {
+		var x db.GetWalletRow
+		if x, err = b.Q.GetWallet(r.Context(), db.GetWalletParams{ID: id, Username: currentUser(r).Username}); err == nil {
+			Write(w, status, toWalletJSON(x))
+			return
+		}
+	}
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		walletNotFound(w)
 	case isNameTaken(err, "wallets_username_name_key"):
 		WriteError(w, http.StatusConflict, CodeWalletNameTaken, "wallet name already used", nil)
-	case err != nil:
-		serverError(w, r, err)
 	default:
-		Write(w, status, toWalletJSON(x))
+		serverError(w, r, err)
 	}
 }
 
@@ -138,6 +144,10 @@ func (b Budget) DeleteWallet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, err := b.Q.DeleteWallet(r.Context(), db.DeleteWalletParams{ID: id, Username: currentUser(r).Username})
+	if isInUse(err) {
+		WriteError(w, http.StatusConflict, CodeWalletInUse, "wallet has transactions", nil)
+		return
+	}
 	if err != nil {
 		serverError(w, r, err)
 		return

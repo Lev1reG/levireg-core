@@ -14,13 +14,30 @@ const txPath = "/api/v1/budget/transactions"
 type transaction struct {
 	ID       string   `json:"id"`
 	Category category `json:"category"`
-	Amount   int64    `json:"amount"`
-	Date     string   `json:"date"`
-	Note     *string  `json:"note"`
+	Wallet   struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"wallet"`
+	Amount int64   `json:"amount"`
+	Date   string  `json:"date"`
+	Note   *string `json:"note"`
 }
 
+// newTx records a Transaction in the User's first Wallet unless body names
+// one, creating a Wallet "Dompet" when the User has none.
 func (e *testEnv) newTx(token string, body map[string]any) transaction {
 	e.t.Helper()
+	if _, ok := body["wallet_id"]; !ok {
+		ws := e.listWallets(token)
+		if len(ws) == 0 {
+			ws = []wallet{e.newWallet(token, map[string]any{"name": "Dompet"})}
+		}
+		b := map[string]any{"wallet_id": ws[0].ID}
+		for k, v := range body {
+			b[k] = v
+		}
+		body = b
+	}
 	r := e.do("POST", txPath, token, body)
 	want(e.t, r, 201, "ok")
 	var tx transaction
@@ -94,17 +111,23 @@ func TestTransactionValidation(t *testing.T) {
 	food := e.newCategory(tok, "Makan", "expense")
 	theirs := e.newCategory(e.token("bob"), "Makan", "expense")
 	tx := e.newTx(tok, map[string]any{"category_id": food.ID, "amount": 5})
+	w := e.listWallets(tok)[0].ID
+	theirWallet := e.newWallet(e.token("bob"), map[string]any{"name": "Dompet"}).ID
 
 	cases := map[string]map[string]any{
-		"amount":        {"category_id": food.ID, "amount": 0},
-		"amount ":       {"category_id": food.ID, "amount": -5},
-		"amount  ":      {"category_id": food.ID, "amount": 1.5},
-		"amount   ":     {"category_id": food.ID, "amount": 1000000000000},
-		"note":          {"category_id": food.ID, "amount": 1, "note": strings.Repeat("x", 256)},
-		"date":          {"category_id": food.ID, "amount": 1, "date": "2026-13-01"},
-		"category_id":   {"category_id": theirs.ID, "amount": 1},
-		"category_id ":  {"category_id": "00000000-0000-4000-8000-000000000000", "amount": 1},
-		"category_id  ": {"amount": 1},
+		"amount":           {"category_id": food.ID, "wallet_id": w, "amount": 0},
+		"amount ":          {"category_id": food.ID, "wallet_id": w, "amount": -5},
+		"amount  ":         {"category_id": food.ID, "wallet_id": w, "amount": 1.5},
+		"amount   ":        {"category_id": food.ID, "wallet_id": w, "amount": 1000000000000},
+		"note":             {"category_id": food.ID, "wallet_id": w, "amount": 1, "note": strings.Repeat("x", 256)},
+		"date":             {"category_id": food.ID, "wallet_id": w, "amount": 1, "date": "2026-13-01"},
+		"category_id":      {"category_id": theirs.ID, "wallet_id": w, "amount": 1},
+		"category_id ":     {"category_id": "00000000-0000-4000-8000-000000000000", "wallet_id": w, "amount": 1},
+		"category_id  ":    {"wallet_id": w, "amount": 1},
+		"wallet_id    ":    {"category_id": food.ID, "amount": 1},
+		"wallet_id     ":   {"category_id": food.ID, "wallet_id": theirWallet, "amount": 1},
+		"wallet_id      ":  {"category_id": food.ID, "wallet_id": "00000000-0000-4000-8000-000000000000", "amount": 1},
+		"wallet_id       ": {"category_id": food.ID, "wallet_id": "nope", "amount": 1},
 	}
 	for field, b := range cases {
 		field = strings.TrimSpace(field)
@@ -113,7 +136,7 @@ func TestTransactionValidation(t *testing.T) {
 		if r.Errors[field] == "" {
 			t.Fatalf("%v: errors = %v, want %s", b, r.Errors, field)
 		}
-		if field != "category_id" || b["category_id"] != nil { // PATCH has no required fields
+		if b["category_id"] != nil && b["wallet_id"] != nil { // PATCH has no required fields
 			r = e.do("PATCH", txPath+"/"+tx.ID, tok, b)
 			want(t, r, 422, "validation_failed")
 		}
@@ -255,4 +278,101 @@ func TestDeleteUserRemovesTransactions(t *testing.T) {
 	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM budget.transactions").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("count = %d, err = %v", n, err)
 	}
+}
+
+func (e *testEnv) balanceOf(token, id string) int64 {
+	e.t.Helper()
+	for _, w := range e.listWallets(token) {
+		if w.ID == id {
+			return w.Balance
+		}
+	}
+	e.t.Fatalf("wallet %s not listed", id)
+	return 0
+}
+
+func TestTransactionWallet(t *testing.T) {
+	e := newEnv(t)
+	e.seed("alice", auth.RoleMember, true)
+	tok := e.token("alice")
+	food := e.newCategory(tok, "Makan", "expense")
+	pay := e.newCategory(tok, "Gaji", "income")
+	cash := e.newWallet(tok, map[string]any{"name": "Tunai", "opening_balance": 1000})
+	bank := e.newWallet(tok, map[string]any{"name": "BCA"})
+
+	// Balance: Opening balance + Income - Expense, future dates and negatives included.
+	tx := e.newTx(tok, map[string]any{"wallet_id": cash.ID, "category_id": food.ID, "amount": 300, "date": "2026-11-03"})
+	if tx.Wallet.ID != cash.ID || tx.Wallet.Name != "Tunai" {
+		t.Fatalf("wallet = %+v", tx.Wallet)
+	}
+	e.newTx(tok, map[string]any{"wallet_id": cash.ID, "category_id": pay.ID, "amount": 5000, "date": "2099-01-01"})
+	if b := e.balanceOf(tok, cash.ID); b != 5700 {
+		t.Fatalf("balance = %d, want 5700", b)
+	}
+	e.newTx(tok, map[string]any{"wallet_id": bank.ID, "category_id": food.ID, "amount": 40})
+	if b := e.balanceOf(tok, bank.ID); b != -40 {
+		t.Fatalf("balance = %d, want -40", b)
+	}
+
+	// Amount, Category, Wallet and Opening balance changes move the balance.
+	p := txPath + "/" + tx.ID
+	want(t, e.do("PATCH", p, tok, map[string]any{"amount": 100}), 200, "ok")
+	if b := e.balanceOf(tok, cash.ID); b != 5900 {
+		t.Fatalf("after amount: %d, want 5900", b)
+	}
+	want(t, e.do("PATCH", p, tok, map[string]any{"category_id": pay.ID}), 200, "ok")
+	if b := e.balanceOf(tok, cash.ID); b != 6100 {
+		t.Fatalf("after category: %d, want 6100", b)
+	}
+	r := e.do("PATCH", p, tok, map[string]any{"wallet_id": bank.ID})
+	want(t, r, 200, "ok")
+	var moved transaction
+	_ = json.Unmarshal(r.Data, &moved)
+	if moved.Wallet.ID != bank.ID || moved.Wallet.Name != "BCA" {
+		t.Fatalf("moved = %+v", moved.Wallet)
+	}
+	if c, b := e.balanceOf(tok, cash.ID), e.balanceOf(tok, bank.ID); c != 6000 || b != 60 {
+		t.Fatalf("after move: cash %d bank %d, want 6000 and 60", c, b)
+	}
+	// create and update responses carry the new balance.
+	r = e.do("PATCH", walletPath+"/"+bank.ID, tok, map[string]any{"opening_balance": 10})
+	want(t, r, 200, "ok")
+	var w wallet
+	_ = json.Unmarshal(r.Data, &w)
+	if w.Balance != 70 {
+		t.Fatalf("balance = %d, want 70", w.Balance)
+	}
+
+	// List: wallet filter narrows items and total, combines with the other filters.
+	_, got, total := e.listTx(tok, "?date=2026-11-03&wallet_id="+bank.ID)
+	if total != 1 || len(got) != 1 || got[0].ID != tx.ID || got[0].Wallet.Name != "BCA" {
+		t.Fatalf("wallet filter: total=%d %+v", total, got)
+	}
+	if _, got, total = e.listTx(tok, "?date=2026-11-03&wallet_id="+bank.ID+"&category_id="+food.ID); total != 0 || len(got) != 0 {
+		t.Fatalf("wallet+category: total=%d %+v", total, got)
+	}
+	if _, got, total = e.listTx(tok, "?date=2026-11-03&wallet_id="+bank.ID+"&per_page=1"); total != 1 || len(got) != 1 {
+		t.Fatalf("wallet+date: total=%d %+v", total, got)
+	}
+	if _, got, total = e.listTx(tok, "?month=2026-11&wallet_id=00000000-0000-4000-8000-000000000000"); total != 0 || len(got) != 0 {
+		t.Fatalf("unknown wallet: %+v", got)
+	}
+	r = e.do("GET", txPath+"?month=2026-11&wallet_id=x", tok, nil)
+	want(t, r, 422, "validation_failed")
+	if r.Errors["wallet_id"] == "" {
+		t.Fatalf("errors = %v", r.Errors)
+	}
+}
+
+func TestWalletInUse(t *testing.T) {
+	e := newEnv(t)
+	e.seed("alice", auth.RoleMember, true)
+	tok := e.token("alice")
+	cat := e.newCategory(tok, "Makan", "expense")
+	w := e.newWallet(tok, map[string]any{"name": "Tunai"})
+	tx := e.newTx(tok, map[string]any{"wallet_id": w.ID, "category_id": cat.ID, "amount": 1})
+
+	want(t, e.do("DELETE", walletPath+"/"+w.ID, tok, nil), 409, "wallet_in_use")
+	want(t, e.do("DELETE", txPath+"/"+tx.ID, tok, nil), 200, "ok")
+	want(t, e.do("DELETE", walletPath+"/"+w.ID, tok, nil), 200, "ok")
 }

@@ -532,6 +532,7 @@ paths:
               schema: { $ref: "#/components/schemas/Envelope" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/WalletNotFound" }
+        "409": { $ref: "#/components/responses/WalletInUse" }
         "500": { $ref: "#/components/responses/InternalError" }
   /api/v1/budget/summary:
     get:
@@ -578,6 +579,10 @@ paths:
         - name: category_id
           in: query
           description: Narrows the list and `meta.total` to one Category.
+          schema: { type: string, format: uuid }
+        - name: wallet_id
+          in: query
+          description: Narrows the list and `meta.total` to one Wallet. A malformed value is a 422 Field error; an unknown id returns an empty list.
           schema: { type: string, format: uuid }
         - name: page
           in: query
@@ -708,6 +713,7 @@ components:
         - transaction_not_found
         - wallet_name_taken
         - wallet_not_found
+        - wallet_in_use
     Category:
       type: object
       required: [id, name, direction, created_at]
@@ -772,9 +778,15 @@ components:
         total: { type: integer, minimum: 0, description: Number of items matching the query across all pages. }
     Transaction:
       type: object
-      required: [id, category, amount, date, note, created_at]
+      required: [id, category, wallet, amount, date, note, created_at]
       properties:
         id: { type: string, format: uuid }
+        wallet:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
         category:
           type: object
           required: [id, name, direction]
@@ -788,9 +800,10 @@ components:
         created_at: { type: string, format: date-time }
     TransactionCreate:
       type: object
-      required: [category_id, amount]
+      required: [category_id, wallet_id, amount]
       properties:
         category_id: { type: string, format: uuid, description: One of the caller's Categories. }
+        wallet_id: { type: string, format: uuid, description: One of the caller's Wallets. }
         amount: { type: integer, minimum: 1, maximum: 999999999999 }
         date: { type: string, format: date, description: Defaults to today in Asia/Jakarta. Past and future dates are accepted. }
         note: { type: string, description: Trimmed; at most 255 characters. }
@@ -798,6 +811,7 @@ components:
       type: object
       properties:
         category_id: { type: string, format: uuid }
+        wallet_id: { type: string, format: uuid, description: Moves the Transaction to this Wallet. }
         amount: { type: integer, minimum: 1, maximum: 999999999999 }
         date: { type: string, format: date }
         note: { type: string, description: Trimmed; at most 255 characters. Blank clears it. }
@@ -863,6 +877,11 @@ components:
           schema: { $ref: "#/components/schemas/Envelope" }
     WalletNotFound:
       description: "Code `wallet_not_found`: unknown id, malformed id or another User's Wallet."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    WalletInUse:
+      description: "Code `wallet_in_use`: the Wallet has Transactions."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Envelope" }

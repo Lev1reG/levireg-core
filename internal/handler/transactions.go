@@ -26,10 +26,17 @@ type TransactionCategoryJSON struct {
 	Direction string `json:"direction"`
 }
 
+// TransactionWalletJSON is the Wallet embedded in a Transaction.
+type TransactionWalletJSON struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // TransactionJSON is the public shape of a Transaction.
 type TransactionJSON struct {
 	ID        string                  `json:"id"`
 	Category  TransactionCategoryJSON `json:"category"`
+	Wallet    TransactionWalletJSON   `json:"wallet"`
 	Amount    int64                   `json:"amount"`
 	Date      string                  `json:"date"`
 	Note      *string                 `json:"note"`
@@ -40,6 +47,7 @@ func toTransactionJSON(t db.GetTransactionRow) TransactionJSON {
 	j := TransactionJSON{
 		ID:        t.ID.String(),
 		Category:  TransactionCategoryJSON{ID: t.CategoryID.String(), Name: t.CategoryName, Direction: t.CategoryDirection},
+		Wallet:    TransactionWalletJSON{ID: t.WalletID.String(), Name: t.WalletName},
 		Amount:    t.Amount,
 		Date:      t.TransactionDate.Time.Format(time.DateOnly),
 		CreatedAt: t.CreatedAt.Time,
@@ -52,15 +60,17 @@ func toTransactionJSON(t db.GetTransactionRow) TransactionJSON {
 
 type transactionBody struct {
 	CategoryID *string  `json:"category_id"`
+	WalletID   *string  `json:"wallet_id"`
 	Amount     *float64 `json:"amount"`
 	Date       *string  `json:"date"`
 	Note       *string  `json:"note"`
 	// Parsed by validate.
 	categoryID pgtype.UUID
+	walletID   pgtype.UUID
 	date       pgtype.Date
 }
 
-// validate checks the fields present (all of category_id and amount when
+// validate checks the fields present (all of category_id, wallet_id and amount when
 // create is true), trims Note and fills the parsed fields. A blank note is
 // stored as NULL.
 func (b *transactionBody) validate(create bool) map[string]string {
@@ -72,6 +82,14 @@ func (b *transactionBody) validate(create bool) map[string]string {
 		}
 	case b.categoryID.Scan(*b.CategoryID) != nil:
 		errs["category_id"] = "must be a valid id"
+	}
+	switch {
+	case b.WalletID == nil:
+		if create {
+			errs["wallet_id"] = "is required"
+		}
+	case b.walletID.Scan(*b.WalletID) != nil:
+		errs["wallet_id"] = "must be a valid id"
 	}
 	switch {
 	case b.Amount == nil:
@@ -109,18 +127,24 @@ func transactionNotFound(w http.ResponseWriter) {
 	WriteError(w, http.StatusNotFound, CodeTransactionNotFound, "transaction not found", nil)
 }
 
-func unknownCategory(w http.ResponseWriter) {
-	WriteError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "invalid transaction",
-		map[string]string{"category_id": "unknown category"})
-}
-
 // ownsCategory reports whether the signed-in User owns the Category; when not,
 // it has already written the error response.
 func (b Budget) ownsCategory(w http.ResponseWriter, r *http.Request, id pgtype.UUID) bool {
 	_, err := b.Q.GetCategory(r.Context(), db.GetCategoryParams{ID: id, Username: currentUser(r).Username})
+	return b.refExists(w, r, "category_id", "unknown category", err)
+}
+
+// ownsWallet is ownsCategory for the Wallet.
+func (b Budget) ownsWallet(w http.ResponseWriter, r *http.Request, id pgtype.UUID) bool {
+	_, err := b.Q.GetWallet(r.Context(), db.GetWalletParams{ID: id, Username: currentUser(r).Username})
+	return b.refExists(w, r, "wallet_id", "unknown wallet", err)
+}
+
+func (b Budget) refExists(w http.ResponseWriter, r *http.Request, field, msg string, err error) bool {
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		unknownCategory(w)
+		WriteError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "invalid transaction",
+			map[string]string{field: msg})
 		return false
 	case err != nil:
 		serverError(w, r, err)
@@ -139,7 +163,7 @@ func (b Budget) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "invalid transaction", errs)
 		return
 	}
-	if !b.ownsCategory(w, r, body.categoryID) {
+	if !b.ownsCategory(w, r, body.categoryID) || !b.ownsWallet(w, r, body.walletID) {
 		return
 	}
 	if !body.date.Valid {
@@ -147,7 +171,7 @@ func (b Budget) CreateTransaction(w http.ResponseWriter, r *http.Request) {
 		body.date = pgtype.Date{Time: time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC), Valid: true}
 	}
 	created, err := b.Q.CreateTransaction(r.Context(), db.CreateTransactionParams{
-		Username: currentUser(r).Username, CategoryID: body.categoryID, Amount: int64(*body.Amount),
+		Username: currentUser(r).Username, CategoryID: body.categoryID, WalletID: body.walletID, Amount: int64(*body.Amount),
 		TransactionDate: body.date, Note: body.note(),
 	})
 	b.respondTransaction(w, r, http.StatusCreated, created.ID, err)
@@ -168,13 +192,14 @@ func (b Budget) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "invalid transaction", errs)
 		return
 	}
-	if body.CategoryID != nil {
-		if !b.ownsCategory(w, r, body.categoryID) {
-			return
-		}
+	if body.CategoryID != nil && !b.ownsCategory(w, r, body.categoryID) {
+		return
+	}
+	if body.WalletID != nil && !b.ownsWallet(w, r, body.walletID) {
+		return
 	}
 	p := db.UpdateTransactionParams{
-		ID: id, Username: currentUser(r).Username, CategoryID: body.categoryID,
+		ID: id, Username: currentUser(r).Username, CategoryID: body.categoryID, WalletID: body.walletID,
 		SetNote: body.Note != nil, Note: body.note(), TransactionDate: body.date,
 	}
 	if body.Amount != nil {
@@ -253,20 +278,24 @@ func (b Budget) ListTransactions(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("category_id"); v != "" && category.Scan(v) != nil {
 		errs["category_id"] = "must be a valid id"
 	}
+	var wallet pgtype.UUID
+	if v := q.Get("wallet_id"); v != "" && wallet.Scan(v) != nil {
+		errs["wallet_id"] = "must be a valid id"
+	}
 	if len(errs) > 0 {
 		WriteError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "invalid query", errs)
 		return
 	}
 	user := currentUser(r).Username
 	total, err := b.Q.CountTransactions(r.Context(), db.CountTransactionsParams{
-		Username: user, FromDate: from, ToDate: to, CategoryID: category,
+		Username: user, FromDate: from, ToDate: to, CategoryID: category, WalletID: wallet,
 	})
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
 	rows, err := b.Q.ListTransactions(r.Context(), db.ListTransactionsParams{
-		Username: user, FromDate: from, ToDate: to, CategoryID: category,
+		Username: user, FromDate: from, ToDate: to, CategoryID: category, WalletID: wallet,
 		PageLimit: int32(p.PerPage), PageOffset: int32(p.Offset()),
 	})
 	if err != nil {

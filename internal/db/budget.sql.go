@@ -16,6 +16,7 @@ SELECT count(*) FROM budget.transactions t
 WHERE t.username = $1
   AND t.transaction_date >= $2 AND t.transaction_date < $3
   AND ($4::uuid IS NULL OR t.category_id = $4)
+  AND ($5::uuid IS NULL OR t.wallet_id = $5)
 `
 
 type CountTransactionsParams struct {
@@ -23,6 +24,7 @@ type CountTransactionsParams struct {
 	FromDate   pgtype.Date
 	ToDate     pgtype.Date
 	CategoryID pgtype.UUID
+	WalletID   pgtype.UUID
 }
 
 func (q *Queries) CountTransactions(ctx context.Context, arg CountTransactionsParams) (int64, error) {
@@ -31,6 +33,7 @@ func (q *Queries) CountTransactions(ctx context.Context, arg CountTransactionsPa
 		arg.FromDate,
 		arg.ToDate,
 		arg.CategoryID,
+		arg.WalletID,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -64,14 +67,15 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 }
 
 const createTransaction = `-- name: CreateTransaction :one
-INSERT INTO budget.transactions (username, category_id, amount, transaction_date, note)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, username, category_id, amount, transaction_date, note, created_at, updated_at
+INSERT INTO budget.transactions (username, category_id, wallet_id, amount, transaction_date, note)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, username, category_id, amount, transaction_date, note, created_at, updated_at, wallet_id
 `
 
 type CreateTransactionParams struct {
 	Username        string
 	CategoryID      pgtype.UUID
+	WalletID        pgtype.UUID
 	Amount          int64
 	TransactionDate pgtype.Date
 	Note            pgtype.Text
@@ -81,6 +85,7 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 	row := q.db.QueryRow(ctx, createTransaction,
 		arg.Username,
 		arg.CategoryID,
+		arg.WalletID,
 		arg.Amount,
 		arg.TransactionDate,
 		arg.Note,
@@ -95,6 +100,7 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 		&i.Note,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WalletID,
 	)
 	return i, err
 }
@@ -102,7 +108,7 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 const createWallet = `-- name: CreateWallet :one
 INSERT INTO budget.wallets (username, name, opening_balance)
 VALUES ($1, $2, $3)
-RETURNING id, username, name, opening_balance, created_at, updated_at
+RETURNING id
 `
 
 type CreateWalletParams struct {
@@ -111,18 +117,11 @@ type CreateWalletParams struct {
 	OpeningBalance int64
 }
 
-func (q *Queries) CreateWallet(ctx context.Context, arg CreateWalletParams) (BudgetWallet, error) {
+func (q *Queries) CreateWallet(ctx context.Context, arg CreateWalletParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, createWallet, arg.Username, arg.Name, arg.OpeningBalance)
-	var i BudgetWallet
-	err := row.Scan(
-		&i.ID,
-		&i.Username,
-		&i.Name,
-		&i.OpeningBalance,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const dailyTotals = `-- name: DailyTotals :many
@@ -244,8 +243,10 @@ func (q *Queries) GetCategory(ctx context.Context, arg GetCategoryParams) (Budge
 
 const getTransaction = `-- name: GetTransaction :one
 SELECT t.id, t.category_id, t.amount, t.transaction_date, t.note, t.created_at,
-       c.name AS category_name, c.direction AS category_direction
+       c.name AS category_name, c.direction AS category_direction,
+       t.wallet_id, w.name AS wallet_name
 FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+JOIN budget.wallets w ON w.id = t.wallet_id
 WHERE t.id = $1 AND t.username = $2
 `
 
@@ -263,6 +264,8 @@ type GetTransactionRow struct {
 	CreatedAt         pgtype.Timestamptz
 	CategoryName      string
 	CategoryDirection string
+	WalletID          pgtype.UUID
+	WalletName        string
 }
 
 func (q *Queries) GetTransaction(ctx context.Context, arg GetTransactionParams) (GetTransactionRow, error) {
@@ -277,6 +280,44 @@ func (q *Queries) GetTransaction(ctx context.Context, arg GetTransactionParams) 
 		&i.CreatedAt,
 		&i.CategoryName,
 		&i.CategoryDirection,
+		&i.WalletID,
+		&i.WalletName,
+	)
+	return i, err
+}
+
+const getWallet = `-- name: GetWallet :one
+SELECT w.id, w.name, w.opening_balance, w.created_at,
+       (w.opening_balance + coalesce(sum(CASE c.direction WHEN 'income' THEN t.amount ELSE -t.amount END), 0))::bigint AS balance
+FROM budget.wallets w
+LEFT JOIN budget.transactions t ON t.wallet_id = w.id
+LEFT JOIN budget.categories c ON c.id = t.category_id
+WHERE w.id = $1 AND w.username = $2
+GROUP BY w.id
+`
+
+type GetWalletParams struct {
+	ID       pgtype.UUID
+	Username string
+}
+
+type GetWalletRow struct {
+	ID             pgtype.UUID
+	Name           string
+	OpeningBalance int64
+	CreatedAt      pgtype.Timestamptz
+	Balance        int64
+}
+
+func (q *Queries) GetWallet(ctx context.Context, arg GetWalletParams) (GetWalletRow, error) {
+	row := q.db.QueryRow(ctx, getWallet, arg.ID, arg.Username)
+	var i GetWalletRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.OpeningBalance,
+		&i.CreatedAt,
+		&i.Balance,
 	)
 	return i, err
 }
@@ -316,13 +357,16 @@ func (q *Queries) ListCategories(ctx context.Context, username string) ([]Budget
 
 const listTransactions = `-- name: ListTransactions :many
 SELECT t.id, t.category_id, t.amount, t.transaction_date, t.note, t.created_at,
-       c.name AS category_name, c.direction AS category_direction
+       c.name AS category_name, c.direction AS category_direction,
+       t.wallet_id, w.name AS wallet_name
 FROM budget.transactions t JOIN budget.categories c ON c.id = t.category_id
+JOIN budget.wallets w ON w.id = t.wallet_id
 WHERE t.username = $1
   AND t.transaction_date >= $2 AND t.transaction_date < $3
   AND ($4::uuid IS NULL OR t.category_id = $4)
+  AND ($5::uuid IS NULL OR t.wallet_id = $5)
 ORDER BY t.transaction_date DESC, t.created_at DESC, t.id DESC
-LIMIT $6 OFFSET $5
+LIMIT $7 OFFSET $6
 `
 
 type ListTransactionsParams struct {
@@ -330,6 +374,7 @@ type ListTransactionsParams struct {
 	FromDate   pgtype.Date
 	ToDate     pgtype.Date
 	CategoryID pgtype.UUID
+	WalletID   pgtype.UUID
 	PageOffset int32
 	PageLimit  int32
 }
@@ -343,6 +388,8 @@ type ListTransactionsRow struct {
 	CreatedAt         pgtype.Timestamptz
 	CategoryName      string
 	CategoryDirection string
+	WalletID          pgtype.UUID
+	WalletName        string
 }
 
 func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsParams) ([]ListTransactionsRow, error) {
@@ -351,6 +398,7 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 		arg.FromDate,
 		arg.ToDate,
 		arg.CategoryID,
+		arg.WalletID,
 		arg.PageOffset,
 		arg.PageLimit,
 	)
@@ -370,6 +418,8 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 			&i.CreatedAt,
 			&i.CategoryName,
 			&i.CategoryDirection,
+			&i.WalletID,
+			&i.WalletName,
 		); err != nil {
 			return nil, err
 		}
@@ -382,27 +432,39 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 }
 
 const listWallets = `-- name: ListWallets :many
-SELECT id, username, name, opening_balance, created_at, updated_at FROM budget.wallets
-WHERE username = $1
-ORDER BY lower(name), id
+SELECT w.id, w.name, w.opening_balance, w.created_at,
+       (w.opening_balance + coalesce(sum(CASE c.direction WHEN 'income' THEN t.amount ELSE -t.amount END), 0))::bigint AS balance
+FROM budget.wallets w
+LEFT JOIN budget.transactions t ON t.wallet_id = w.id
+LEFT JOIN budget.categories c ON c.id = t.category_id
+WHERE w.username = $1
+GROUP BY w.id
+ORDER BY lower(w.name), w.id
 `
 
-func (q *Queries) ListWallets(ctx context.Context, username string) ([]BudgetWallet, error) {
+type ListWalletsRow struct {
+	ID             pgtype.UUID
+	Name           string
+	OpeningBalance int64
+	CreatedAt      pgtype.Timestamptz
+	Balance        int64
+}
+
+func (q *Queries) ListWallets(ctx context.Context, username string) ([]ListWalletsRow, error) {
 	rows, err := q.db.Query(ctx, listWallets, username)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []BudgetWallet
+	var items []ListWalletsRow
 	for rows.Next() {
-		var i BudgetWallet
+		var i ListWalletsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Username,
 			&i.Name,
 			&i.OpeningBalance,
 			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.Balance,
 		); err != nil {
 			return nil, err
 		}
@@ -500,9 +562,10 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 const updateTransaction = `-- name: UpdateTransaction :one
 UPDATE budget.transactions
 SET category_id = COALESCE($3, category_id),
-    amount = COALESCE($4, amount),
-    transaction_date = COALESCE($5, transaction_date),
-    note = CASE WHEN $6::bool THEN $7 ELSE note END,
+    wallet_id = COALESCE($4, wallet_id),
+    amount = COALESCE($5, amount),
+    transaction_date = COALESCE($6, transaction_date),
+    note = CASE WHEN $7::bool THEN $8 ELSE note END,
     updated_at = now()
 WHERE id = $1 AND username = $2
 RETURNING id
@@ -512,6 +575,7 @@ type UpdateTransactionParams struct {
 	ID              pgtype.UUID
 	Username        string
 	CategoryID      pgtype.UUID
+	WalletID        pgtype.UUID
 	Amount          pgtype.Int8
 	TransactionDate pgtype.Date
 	SetNote         bool
@@ -523,6 +587,7 @@ func (q *Queries) UpdateTransaction(ctx context.Context, arg UpdateTransactionPa
 		arg.ID,
 		arg.Username,
 		arg.CategoryID,
+		arg.WalletID,
 		arg.Amount,
 		arg.TransactionDate,
 		arg.SetNote,
@@ -539,7 +604,7 @@ SET name = COALESCE($3, name),
     opening_balance = COALESCE($4, opening_balance),
     updated_at = now()
 WHERE id = $1 AND username = $2
-RETURNING id, username, name, opening_balance, created_at, updated_at
+RETURNING id
 `
 
 type UpdateWalletParams struct {
@@ -549,21 +614,14 @@ type UpdateWalletParams struct {
 	OpeningBalance pgtype.Int8
 }
 
-func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (BudgetWallet, error) {
+func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, updateWallet,
 		arg.ID,
 		arg.Username,
 		arg.Name,
 		arg.OpeningBalance,
 	)
-	var i BudgetWallet
-	err := row.Scan(
-		&i.ID,
-		&i.Username,
-		&i.Name,
-		&i.OpeningBalance,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }

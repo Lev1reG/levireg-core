@@ -44,6 +44,7 @@ type BudgetTransaction struct {
 	Note            pgtype.Text
 	CreatedAt       pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
+	WalletID        pgtype.UUID
 }
 
 type BudgetWallet struct {
