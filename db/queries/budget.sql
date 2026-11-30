@@ -88,6 +88,18 @@ WHERE t.username = $1
 GROUP BY t.transaction_date
 ORDER BY t.transaction_date DESC;
 
+-- name: WalletTotals :many
+SELECT w.id AS wallet_id, w.name AS wallet_name,
+       (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'income'), 0))::bigint AS total_income,
+       (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'expense'), 0))::bigint AS total_expense
+FROM budget.transactions t
+JOIN budget.categories c ON c.id = t.category_id
+JOIN budget.wallets w ON w.id = t.wallet_id
+WHERE t.username = $1
+  AND t.transaction_date >= sqlc.arg(from_date) AND t.transaction_date < sqlc.arg(to_date)
+GROUP BY w.id, w.name
+ORDER BY lower(w.name), w.id;
+
 -- name: CreateWallet :one
 INSERT INTO budget.wallets (username, name, opening_balance)
 VALUES ($1, $2, $3)

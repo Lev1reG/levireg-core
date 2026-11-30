@@ -537,7 +537,7 @@ paths:
   /api/v1/budget/summary:
     get:
       summary: Monthly summary
-      description: Own Income and Expense totals for `month`, by Transaction date. Each list holds only Categories with a Transaction that month, largest total first. `daily` holds one Daily total per day with a Transaction, newest day first. An empty month returns zeros and empty lists.
+      description: Own Income and Expense totals for `month`, by Transaction date. Each list holds only Categories with a Transaction that month, largest total first. `daily` holds one Daily total per day with a Transaction, newest day first. `wallets` holds each Wallet with a Transaction that month with its own totals, ordered by name; its totals sum to the month's. An empty month returns zeros and empty lists.
       operationId: monthlySummary
       tags: [Budget]
       security: [{ session: [] }]
@@ -817,7 +817,7 @@ components:
         note: { type: string, description: Trimmed; at most 255 characters. Blank clears it. }
     MonthlySummary:
       type: object
-      required: [month, total_income, total_expense, net, income, expense, daily]
+      required: [month, total_income, total_expense, net, income, expense, daily, wallets]
       properties:
         month: { type: string, example: "2026-11" }
         total_income: { type: integer, minimum: 0 }
@@ -829,6 +829,23 @@ components:
           type: array
           description: One Daily total per day with a Transaction, newest first.
           items: { $ref: "#/components/schemas/DailyTotal" }
+        wallets:
+          type: array
+          description: One entry per Wallet with a Transaction that month, ordered by name.
+          items: { $ref: "#/components/schemas/WalletTotal" }
+    WalletTotal:
+      type: object
+      required: [wallet, total_income, total_expense, net]
+      properties:
+        wallet:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        total_income: { type: integer, minimum: 0 }
+        total_expense: { type: integer, minimum: 0 }
+        net: { type: integer, description: Income minus Expense; negative when Expense is larger. }
     DailyTotal:
       type: object
       required: [date, total_income, total_expense, net]

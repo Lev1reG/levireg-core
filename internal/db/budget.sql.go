@@ -625,3 +625,54 @@ func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (pgt
 	err := row.Scan(&id)
 	return id, err
 }
+
+const walletTotals = `-- name: WalletTotals :many
+SELECT w.id AS wallet_id, w.name AS wallet_name,
+       (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'income'), 0))::bigint AS total_income,
+       (coalesce(sum(t.amount) FILTER (WHERE c.direction = 'expense'), 0))::bigint AS total_expense
+FROM budget.transactions t
+JOIN budget.categories c ON c.id = t.category_id
+JOIN budget.wallets w ON w.id = t.wallet_id
+WHERE t.username = $1
+  AND t.transaction_date >= $2 AND t.transaction_date < $3
+GROUP BY w.id, w.name
+ORDER BY lower(w.name), w.id
+`
+
+type WalletTotalsParams struct {
+	Username string
+	FromDate pgtype.Date
+	ToDate   pgtype.Date
+}
+
+type WalletTotalsRow struct {
+	WalletID     pgtype.UUID
+	WalletName   string
+	TotalIncome  int64
+	TotalExpense int64
+}
+
+func (q *Queries) WalletTotals(ctx context.Context, arg WalletTotalsParams) ([]WalletTotalsRow, error) {
+	rows, err := q.db.Query(ctx, walletTotals, arg.Username, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WalletTotalsRow
+	for rows.Next() {
+		var i WalletTotalsRow
+		if err := rows.Scan(
+			&i.WalletID,
+			&i.WalletName,
+			&i.TotalIncome,
+			&i.TotalExpense,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
