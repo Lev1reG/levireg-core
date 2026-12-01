@@ -72,8 +72,4 @@ All commands run in `/opt/levireg` as `deploy`.
 
 ## Console deploy (lives in the console repo)
 
-The console repo's workflow builds `dist/` and syncs it here; Caddy serves the files directly, so no restart is needed. Reference step, using the same secrets:
-
-```yaml
-- run: rsync -az --delete -e "ssh -i $HOME/.ssh/id_deploy" dist/ "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/levireg/console/"
-```
+The console repo's workflow builds `dist/` and syncs it to `console/` with a key restricted to that folder; Caddy serves the files directly, so no restart is needed. Setup (restricted key, secrets) and rollback are in that repo's `docs/deploy.md`.
