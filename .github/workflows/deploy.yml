@@ -1,0 +1,136 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits instead of racing the VPS.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/lev1reg/levireg-core
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # Tests truncate tables: DATABASE_URL must point at this throwaway service, never Neon.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: levireg
+          POSTGRES_PASSWORD: levireg
+          POSTGRES_DB: levireg
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U levireg"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make migrate-up
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: make check
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          # No attestation manifests: they appear as untagged versions and would be
+          # pruned out from under their image by the registry cleanup job.
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+
+      - name: Copy deploy files and migrations
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          rsync -az -e "ssh -i $HOME/.ssh/id_deploy" deploy/compose.yaml deploy/Caddyfile "$TARGET:/opt/levireg/"
+          rsync -az --delete -e "ssh -i $HOME/.ssh/id_deploy" db/migrations/ "$TARGET:/opt/levireg/migrations/"
+
+      - name: Pull, migrate, restart, prune
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"
+          # Token goes over stdin so it never appears in the VPS process list or shell history.
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/id_deploy "$TARGET" docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          ssh -i ~/.ssh/id_deploy "$TARGET" bash -s -- "$TAG" "$IMAGE" <<'REMOTE'
+          set -euo pipefail
+          TAG=$1 IMAGE=$2
+          cd /opt/levireg
+          # Persist the tag so a manual `up` or a reboot keeps this version.
+          sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$TAG/" .env
+          grep -q '^IMAGE_TAG=' .env || echo "IMAGE_TAG=$TAG" >> .env
+          docker compose pull api
+          docker logout ghcr.io
+          docker compose up -d --remove-orphans
+          # Keep the 3 newest backend images for rollback; rmi refuses the one in use.
+          docker images "$IMAGE" --format '{{.ID}}' | awk '!seen[$0]++' | tail -n +4 | xargs -r docker rmi -f || true
+          docker image prune -f
+          REMOTE
+
+  cleanup-registry:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/delete-package-versions@v5
+        with:
+          package-name: levireg-core
+          package-type: container
+          min-versions-to-keep: 10

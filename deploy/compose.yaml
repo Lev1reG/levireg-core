@@ -1,0 +1,49 @@
+# Production stack on the VPS at /opt/levireg. CI copies this file there on every deploy;
+# only .env is edited by hand on the VPS. Postgres is Neon (DATABASE_URL), not a service here.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./console:/srv/console:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    mem_limit: 128m
+    logging: *logging
+
+  # One-shot: applies pending migrations, then exits. api starts only if it succeeds.
+  migrate:
+    image: migrate/migrate:v4.20.1
+    restart: "no"
+    volumes:
+      - ./migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", "${DATABASE_URL}", "up"]
+    logging: *logging
+
+  api:
+    image: ghcr.io/lev1reg/levireg-core:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    mem_limit: 256m
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,8 @@
+# Whitelist: only what `go build` needs enters the build context.
+*
+!go.mod
+!go.sum
+!*.go
+!api/
+!internal/
+**/*_test.go

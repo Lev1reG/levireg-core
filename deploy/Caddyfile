@@ -1,0 +1,12 @@
+api.levireg.dev {
+	encode zstd gzip
+	reverse_proxy api:8021
+}
+
+console.levireg.dev {
+	root * /srv/console
+	encode zstd gzip
+	# SPA: unknown paths fall back to index.html so client-side routes survive a reload.
+	try_files {path} /index.html
+	file_server
+}

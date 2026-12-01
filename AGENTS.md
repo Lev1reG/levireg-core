@@ -41,6 +41,10 @@ make test-v PKG=./internal/server/ RUN=TestHealthz   # single test
 - Routes needing login go inside the `Require` group; Superadmin-only ones add `RequireSuperadmin`. Add new error codes as constants in `internal/handler/response.go`, not string literals.
 - Handlers are plain `func(w, r)`; keep them testable via `httptest`.
 
+## Deploy
+
+Push to `main` runs `.github/workflows/deploy.yml`: test, build `ghcr.io/lev1reg/levireg-core`, deploy to the VPS with `deploy/compose.yaml` + `deploy/Caddyfile`. Runbook (setup, rollback, superadmin): `deploy/README.md`. Production Postgres is Neon (ADR 0008); never point `DATABASE_URL` at it when running tests. Root `compose.yaml` is dev-only.
+
 ## Agent skills
 
 ### Issue tracker
