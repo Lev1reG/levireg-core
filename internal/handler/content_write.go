@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -34,17 +38,33 @@ func (f fields) text(name string, s *string) {
 	}
 	if *s = strings.TrimSpace(*s); *s == "" {
 		f.errs[name] = "is required"
+	} else if hasNUL(*s) {
+		f.errs[name] = errNUL
 	}
 }
 
-// link trims *s in place and requires an absolute http(s) URL; omitted is fine.
-func (f fields) link(s *string) {
+// errNUL: Postgres text cannot hold NUL, so reject it before the insert 500s.
+const errNUL = "must not contain NUL characters"
+
+func hasNUL(s string) bool { return strings.IndexByte(s, 0) >= 0 }
+
+// link trims *p and requires an absolute http(s) URL; omitted is fine. An
+// empty string means "no link": it is dropped on create and clears on PATCH.
+func (f fields) link(p **string) {
+	s := *p
 	if s == nil {
 		return
 	}
-	*s = strings.TrimSpace(*s)
+	if *s = strings.TrimSpace(*s); *s == "" {
+		if f.create {
+			*p = nil
+		}
+		return
+	}
 	if u, err := url.Parse(*s); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		f.errs["link"] = "must be an absolute http(s) URL"
+	} else if hasNUL(*s) {
+		f.errs["link"] = errNUL
 	}
 }
 
@@ -67,6 +87,8 @@ func (f fields) technologies(t []string) {
 	for i := range t {
 		if t[i] = strings.TrimSpace(t[i]); t[i] == "" {
 			f.errs["technologies"] = "items must not be empty"
+		} else if hasNUL(t[i]) {
+			f.errs["technologies"] = errNUL
 		}
 	}
 }
@@ -85,7 +107,7 @@ func (b *workBody) validate(f fields) {
 	f.text("position", b.Position)
 	f.text("period", b.Period)
 	f.text("description", b.Description)
-	f.link(b.Link)
+	f.link(&b.Link)
 	f.employmentType(b.EmploymentType)
 }
 
@@ -100,7 +122,7 @@ func (b *educationBody) validate(f fields) {
 	f.text("university", b.University)
 	f.text("degree", b.Degree)
 	f.text("period", b.Period)
-	f.link(b.Link)
+	f.link(&b.Link)
 }
 
 type projectBody struct {
@@ -113,7 +135,7 @@ type projectBody struct {
 func (b *projectBody) validate(f fields) {
 	f.text("title", b.Title)
 	f.text("description", b.Description)
-	f.link(b.Link)
+	f.link(&b.Link)
 	f.technologies(b.Technologies)
 }
 
@@ -132,6 +154,10 @@ func (b *milestoneBody) validate(f fields) {
 // resource wires one Content collection's write endpoints. B is the request
 // body, R the JSON item.
 type resource[B any, R any] struct {
+	// mu serialises creates so concurrent appends get distinct positions.
+	// shortcut: process-local, fine for the single-instance deploy; use an
+	// advisory lock in a tx if the backend ever runs replicated.
+	mu       *sync.Mutex
 	validate func(*B, fields)
 	create   func(context.Context, B) (R, error)
 	update   func(context.Context, pgtype.UUID, B) (R, error)
@@ -148,12 +174,34 @@ func contentNotFound(w http.ResponseWriter) {
 	WriteError(w, http.StatusNotFound, CodeContentNotFound, "content item not found", nil)
 }
 
+// body decodes strictly: unknown fields and trailing data are 400, an explicit
+// null is a Field error (so it can't pass for "omitted"), and a PATCH must
+// send at least one field.
 func (x resource[B, R]) body(w http.ResponseWriter, r *http.Request, create bool) (b B, ok bool) {
-	if !decode(w, r, &b) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<16))
+	var sent map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(raw, &sent)
+	}
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		err = dec.Decode(&b)
+	}
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid JSON body: "+err.Error(), nil)
 		return b, false
 	}
 	f := fields{errs: map[string]string{}, create: create}
 	x.validate(&b, f)
+	for k, v := range sent {
+		if string(v) == "null" {
+			f.errs[k] = "must not be null"
+		}
+	}
+	if !create && len(sent) == 0 {
+		f.errs["body"] = "must send at least one field"
+	}
 	if len(f.errs) > 0 {
 		WriteError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "invalid content item", f.errs)
 		return b, false
@@ -166,7 +214,9 @@ func (x resource[B, R]) Create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	x.mu.Lock()
 	item, err := x.create(r.Context(), b)
+	x.mu.Unlock()
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -212,11 +262,17 @@ func (x resource[B, R]) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// NewContent builds the Content handlers; the write resources (and their
+// create locks) live as long as the handler.
+func NewContent(q *db.Queries) Content {
+	return Content{Q: q, writers: writers(q)}
+}
+
 // writers maps the {collection} path segment to its write handlers.
-func (c Content) writers() map[string]writer {
-	q := c.Q
+func writers(q *db.Queries) map[string]writer {
 	return map[string]writer{
 		"work-experiences": resource[workBody, WorkExperienceJSON]{
+			mu:       new(sync.Mutex),
 			validate: (*workBody).validate,
 			create: func(ctx context.Context, b workBody) (WorkExperienceJSON, error) {
 				row, err := q.CreateWorkExperience(ctx, db.CreateWorkExperienceParams{Company: *b.Company, Position: *b.Position,
@@ -231,6 +287,7 @@ func (c Content) writers() map[string]writer {
 			remove: q.DeleteWorkExperience,
 		},
 		"education": resource[educationBody, EducationJSON]{
+			mu:       new(sync.Mutex),
 			validate: (*educationBody).validate,
 			create: func(ctx context.Context, b educationBody) (EducationJSON, error) {
 				row, err := q.CreateEducation(ctx, db.CreateEducationParams{University: *b.University, Degree: *b.Degree, Period: *b.Period, Link: text(b.Link)})
@@ -244,6 +301,7 @@ func (c Content) writers() map[string]writer {
 			remove: q.DeleteEducation,
 		},
 		"projects": resource[projectBody, ProjectJSON]{
+			mu:       new(sync.Mutex),
 			validate: (*projectBody).validate,
 			create: func(ctx context.Context, b projectBody) (ProjectJSON, error) {
 				row, err := q.CreateProject(ctx, db.CreateProjectParams{Title: *b.Title, Description: *b.Description, Link: text(b.Link), Technologies: b.Technologies})
@@ -257,6 +315,7 @@ func (c Content) writers() map[string]writer {
 			remove: q.DeleteProject,
 		},
 		"journey": resource[milestoneBody, MilestoneJSON]{
+			mu:       new(sync.Mutex),
 			validate: (*milestoneBody).validate,
 			create: func(ctx context.Context, b milestoneBody) (MilestoneJSON, error) {
 				row, err := q.CreateMilestone(ctx, db.CreateMilestoneParams{Title: *b.Title, Description: *b.Description, Period: *b.Period})
@@ -273,7 +332,7 @@ func (c Content) writers() map[string]writer {
 
 // dispatch routes to the {collection} writer; unknown collections 404.
 func (c Content) dispatch(w http.ResponseWriter, r *http.Request, pick func(writer) http.HandlerFunc) {
-	wr, ok := c.writers()[chi.URLParam(r, "collection")]
+	wr, ok := c.writers[chi.URLParam(r, "collection")]
 	if !ok {
 		contentNotFound(w)
 		return

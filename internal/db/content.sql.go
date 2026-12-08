@@ -417,7 +417,7 @@ UPDATE content.education
 SET university = COALESCE($2, university),
     degree = COALESCE($3, degree),
     period = COALESCE($4, period),
-    link = COALESCE($5, link),
+    link = NULLIF(COALESCE($5, link), ''),
     updated_at = now()
 WHERE id = $1
 RETURNING id, university, degree, period, link
@@ -503,7 +503,7 @@ const updateProject = `-- name: UpdateProject :one
 UPDATE content.projects
 SET title = COALESCE($2, title),
     description = COALESCE($3, description),
-    link = COALESCE($4, link),
+    link = NULLIF(COALESCE($4, link), ''),
     technologies = COALESCE($5::text[], technologies),
     updated_at = now()
 WHERE id = $1
@@ -551,7 +551,7 @@ SET company = COALESCE($2, company),
     position = COALESCE($3, position),
     period = COALESCE($4, period),
     description = COALESCE($5, description),
-    link = COALESCE($6, link),
+    link = NULLIF(COALESCE($6, link), ''),
     employment_type = COALESCE($7, employment_type),
     updated_at = now()
 WHERE id = $1

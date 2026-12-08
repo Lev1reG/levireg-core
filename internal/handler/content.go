@@ -13,7 +13,8 @@ import (
 // Content serves the /content endpoints. Reads are public; writes sit behind
 // RequireSuperadmin.
 type Content struct {
-	Q *db.Queries
+	Q       *db.Queries
+	writers map[string]writer // set by NewContent
 }
 
 // HeroJSON is the public shape of the Hero.

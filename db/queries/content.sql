@@ -33,7 +33,7 @@ SET company = COALESCE(sqlc.narg(company), company),
     position = COALESCE(sqlc.narg(position), position),
     period = COALESCE(sqlc.narg(period), period),
     description = COALESCE(sqlc.narg(description), description),
-    link = COALESCE(sqlc.narg(link), link),
+    link = NULLIF(COALESCE(sqlc.narg(link), link), ''),
     employment_type = COALESCE(sqlc.narg(employment_type), employment_type),
     updated_at = now()
 WHERE id = $1
@@ -52,7 +52,7 @@ UPDATE content.education
 SET university = COALESCE(sqlc.narg(university), university),
     degree = COALESCE(sqlc.narg(degree), degree),
     period = COALESCE(sqlc.narg(period), period),
-    link = COALESCE(sqlc.narg(link), link),
+    link = NULLIF(COALESCE(sqlc.narg(link), link), ''),
     updated_at = now()
 WHERE id = $1
 RETURNING id, university, degree, period, link;
@@ -69,7 +69,7 @@ RETURNING id, title, description, link, technologies;
 UPDATE content.projects
 SET title = COALESCE(sqlc.narg(title), title),
     description = COALESCE(sqlc.narg(description), description),
-    link = COALESCE(sqlc.narg(link), link),
+    link = NULLIF(COALESCE(sqlc.narg(link), link), ''),
     technologies = COALESCE(sqlc.narg(technologies)::text[], technologies),
     updated_at = now()
 WHERE id = $1

@@ -227,3 +227,84 @@ func TestContentWrites(t *testing.T) {
 	}
 	want(t, e.do("POST", contentPath+"/nope", root, map[string]any{}), 404, "content_not_found")
 }
+
+func TestContentWriteEdgeCases(t *testing.T) {
+	e := newEnv(t)
+	e.seed("root", auth.RoleSuperadmin, true)
+	root := e.token("root")
+	path := contentPath + "/projects"
+	create := func(b map[string]any) string {
+		r := e.do("POST", path, root, b)
+		want(t, r, 201, "ok")
+		var p struct{ ID string }
+		_ = json.Unmarshal(r.Data, &p)
+		t.Cleanup(func() { e.do("DELETE", path+"/"+p.ID, root, nil) })
+		return p.ID
+	}
+	base := func() map[string]any {
+		return map[string]any{"title": "P", "description": "d", "technologies": []string{"Go"}, "link": "https://x.io"}
+	}
+	id := create(base())
+
+	// "" clears the link; omitted keeps it.
+	want(t, e.do("PATCH", path+"/"+id, root, map[string]any{"title": "Q"}), 200, "ok")
+	r := e.do("PATCH", path+"/"+id, root, map[string]any{"link": ""})
+	want(t, r, 200, "ok")
+	var got struct {
+		Title string
+		Link  *string
+	}
+	_ = json.Unmarshal(r.Data, &got)
+	if got.Link != nil || got.Title != "Q" {
+		t.Fatalf("after clear: %+v", got)
+	}
+	// "" on create means no link.
+	b := base()
+	b["link"] = ""
+	r = e.do("POST", path, root, b)
+	want(t, r, 201, "ok")
+	var p2 struct {
+		ID   string
+		Link *string
+	}
+	_ = json.Unmarshal(r.Data, &p2)
+	t.Cleanup(func() { e.do("DELETE", path+"/"+p2.ID, root, nil) })
+	if p2.Link != nil {
+		t.Fatalf("create with empty link stored %q", *p2.Link)
+	}
+
+	// typo, null, empty patch, NUL.
+	want(t, e.do("PATCH", path+"/"+id, root, map[string]any{"titel": "x"}), 400, "bad_request")
+	for name, body := range map[string]map[string]any{
+		"null technologies": {"technologies": nil},
+		"empty patch":       {},
+		"NUL title":         {"title": "a\x00b"},
+		"NUL technology":    {"technologies": []string{"a\x00"}},
+	} {
+		r := e.do("PATCH", path+"/"+id, root, body)
+		if r.Status != 422 || r.Code != "validation_failed" || len(r.Errors) == 0 {
+			t.Fatalf("%s: got %d %q %v", name, r.Status, r.Code, r.Errors)
+		}
+	}
+
+	// concurrent creates get distinct positions.
+	const n = 8
+	ids := make(chan string, n)
+	for range n {
+		go func() {
+			r := e.do("POST", path, root, base())
+			var p struct{ ID string }
+			_ = json.Unmarshal(r.Data, &p)
+			ids <- p.ID
+		}()
+	}
+	for range n {
+		pid := <-ids
+		t.Cleanup(func() { e.do("DELETE", path+"/"+pid, root, nil) })
+	}
+	var dup int
+	if err := e.pool.QueryRow(context.Background(),
+		"SELECT count(*) FROM (SELECT sort_position FROM content.projects GROUP BY 1 HAVING count(*) > 1) d").Scan(&dup); err != nil || dup != 0 {
+		t.Fatalf("duplicate sort_position groups: %d (%v)", dup, err)
+	}
+}

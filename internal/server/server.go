@@ -51,7 +51,7 @@ func New(log *zap.Logger, addr string, pool DB, origins []string) *http.Server {
 				r.Get("/me", a.Me)
 			})
 		})
-		c := handler.Content{Q: q}
+		c := handler.NewContent(q)
 		r.Get("/content", c.Get)
 		r.Get("/content/work-experiences", c.ListWorkExperiences)
 		r.Get("/content/education", c.ListEducation)
