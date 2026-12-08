@@ -119,3 +119,43 @@ _Avoid_: report, recap, statement
 **Daily total**:
 For one User and one Transaction date: total Income, total Expense and their difference (net). Part of a Monthly summary; days without a Transaction have none.
 _Avoid_: daily activity, aktivitas, daily recap
+
+**Content**:
+Everything shown on the public personal website that a Superadmin manages: the Hero, Work experiences, Education, Projects and Milestones. Anyone may read it; only a Superadmin may change it.
+_Avoid_: data, CMS data, page content
+
+**Hero**:
+The single opening section of the website: rotating phrases plus a short description. There is exactly one; it is replaced, never created or deleted.
+_Avoid_: banner, intro, header
+
+**Work experience**:
+One role held at one organization: company, position, period, description and Employment type. Shown in a chosen order.
+_Avoid_: job, career, experience (alone)
+
+**Employment type**:
+The kind of engagement of a Work experience: exactly one of Full-Time, Part-Time, Internship, Contract or Freelance.
+_Avoid_: job type, contract type
+
+**Project**:
+A piece of work shown on the website: title, description, an optional link and the technologies it used. Shown in a chosen order.
+_Avoid_: portfolio item, showcase
+
+**Education**:
+One course of study: university, degree, Period and an optional link. Shown in a chosen order.
+_Avoid_: school, degree (alone)
+
+**Milestone**:
+One moment in the personal Journey: title, description and Period. Shown in a chosen order.
+_Avoid_: journey entry, event, timeline item
+
+**Journey**:
+The ordered list of all Milestones.
+_Avoid_: timeline, history
+
+**Period**:
+Free text describing when a Work experience, Education or Milestone happened, written as it should appear (e.g. "December 2023 - Present"). Never used for ordering.
+_Avoid_: date range, start/end date
+
+**Publish**:
+A Superadmin asking for the public website to be rebuilt so it shows the current Content. Changes to Content are invisible on the website until the next Publish. There is no draft: Content is always what the next Publish shows.
+_Avoid_: deploy, release, sync
