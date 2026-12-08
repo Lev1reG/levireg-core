@@ -51,6 +51,13 @@ func New(log *zap.Logger, addr string, pool DB, origins []string) *http.Server {
 				r.Get("/me", a.Me)
 			})
 		})
+		c := handler.Content{Q: q}
+		r.Get("/content", c.Get)
+		r.Get("/content/work-experiences", c.ListWorkExperiences)
+		r.Get("/content/education", c.ListEducation)
+		r.Get("/content/projects", c.ListProjects)
+		r.Get("/content/journey", c.ListJourney)
+		r.With(a.Require, handler.RequireSuperadmin).Put("/content/hero", c.ReplaceHero)
 		r.Route("/budget", func(r chi.Router) {
 			b := handler.Budget{Q: q}
 			r.Use(a.Require)

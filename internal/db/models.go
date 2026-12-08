@@ -66,6 +66,58 @@ type BudgetWalletBalance struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type ContentEducation struct {
+	ID           pgtype.UUID
+	SortPosition int32
+	University   string
+	Degree       string
+	Period       string
+	Link         pgtype.Text
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type ContentHero struct {
+	ID          bool
+	Phrases     []string
+	Description string
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type ContentMilestone struct {
+	ID           pgtype.UUID
+	SortPosition int32
+	Title        string
+	Description  string
+	Period       string
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type ContentProject struct {
+	ID           pgtype.UUID
+	SortPosition int32
+	Title        string
+	Description  string
+	Link         pgtype.Text
+	Technologies []string
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type ContentWorkExperience struct {
+	ID             pgtype.UUID
+	SortPosition   int32
+	Company        string
+	Position       string
+	Period         string
+	Description    string
+	Link           pgtype.Text
+	EmploymentType string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type Example struct {
 	ID        int64
 	Name      string

@@ -426,6 +426,124 @@ paths:
               schema: { $ref: "#/components/schemas/Envelope" }
         "409": { $ref: "#/components/responses/CategoryInUse" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content:
+    get:
+      summary: Read all Content
+      description: Hero plus every collection, each list ordered by position. No Session needed.
+      operationId: getContent
+      tags: [Content]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Content" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/work-experiences:
+    get:
+      summary: List Work experiences
+      description: The full list ordered by position, no pagination. No Session needed.
+      operationId: listWorkExperiences
+      tags: [Content]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/WorkExperience" } }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/education:
+    get:
+      summary: List Education
+      description: The full list ordered by position, no pagination. No Session needed.
+      operationId: listEducation
+      tags: [Content]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Education" } }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/projects:
+    get:
+      summary: List Projects
+      description: The full list ordered by position, no pagination. No Session needed.
+      operationId: listProjects
+      tags: [Content]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/journey:
+    get:
+      summary: List the Journey (Milestones)
+      description: The full list ordered by position, no pagination. No Session needed.
+      operationId: listJourney
+      tags: [Content]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Milestone" } }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/hero:
+    put:
+      summary: Replace the Hero (Superadmin only)
+      description: Items of `phrases` and `description` are trimmed. `description` must be non-empty, `phrases` needs at least 1 item and none may be empty.
+      operationId: replaceHero
+      tags: [Content]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Hero" }
+      responses:
+        "200":
+          description: "Code `ok` with the new Hero."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Hero" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /api/v1/budget/wallets:
     get:
       summary: List own Wallets
@@ -733,6 +851,58 @@ components:
       properties:
         name: { type: string, description: Trimmed; 1 to 50 characters. }
         direction: { $ref: "#/components/schemas/Direction" }
+    Hero:
+      type: object
+      required: [phrases, description]
+      properties:
+        phrases: { type: array, minItems: 1, items: { type: string, minLength: 1 } }
+        description: { type: string, minLength: 1 }
+    WorkExperience:
+      type: object
+      required: [id, company, position, period, description, link, employment_type]
+      properties:
+        id: { type: string, format: uuid }
+        company: { type: string }
+        position: { type: string }
+        period: { type: string, description: Free text as it should appear; never used for ordering. }
+        description: { type: string }
+        link: { type: [string, "null"] }
+        employment_type: { type: string, enum: [Full-Time, Part-Time, Internship, Contract, Freelance] }
+    Education:
+      type: object
+      required: [id, university, degree, period, link]
+      properties:
+        id: { type: string, format: uuid }
+        university: { type: string }
+        degree: { type: string }
+        period: { type: string }
+        link: { type: [string, "null"] }
+    Project:
+      type: object
+      required: [id, title, description, link, technologies]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        link: { type: [string, "null"] }
+        technologies: { type: array, items: { type: string } }
+    Milestone:
+      type: object
+      required: [id, title, description, period]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        period: { type: string }
+    Content:
+      type: object
+      required: [hero, work_experiences, education, projects, journey]
+      properties:
+        hero: { $ref: "#/components/schemas/Hero" }
+        work_experiences: { type: array, items: { $ref: "#/components/schemas/WorkExperience" } }
+        education: { type: array, items: { $ref: "#/components/schemas/Education" } }
+        projects: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        journey: { type: array, items: { $ref: "#/components/schemas/Milestone" } }
     Wallet:
       type: object
       required: [id, name, opening_balance, balance, created_at]
