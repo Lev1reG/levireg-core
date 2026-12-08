@@ -87,6 +87,23 @@ func mapRows[A, B any](rows []A, f func(A) B) []B {
 	return out
 }
 
+func workJSON(w db.ListWorkExperiencesRow) WorkExperienceJSON {
+	return WorkExperienceJSON{ID: w.ID.String(), Company: w.Company, Position: w.Position, Period: w.Period,
+		Description: w.Description, Link: link(w.Link), EmploymentType: w.EmploymentType}
+}
+
+func educationJSON(e db.ListEducationRow) EducationJSON {
+	return EducationJSON{ID: e.ID.String(), University: e.University, Degree: e.Degree, Period: e.Period, Link: link(e.Link)}
+}
+
+func projectJSON(p db.ListProjectsRow) ProjectJSON {
+	return ProjectJSON{ID: p.ID.String(), Title: p.Title, Description: p.Description, Link: link(p.Link), Technologies: nonNil(p.Technologies)}
+}
+
+func milestoneJSON(m db.ListMilestonesRow) MilestoneJSON {
+	return MilestoneJSON{ID: m.ID.String(), Title: m.Title, Description: m.Description, Period: m.Period}
+}
+
 func (c Content) hero(r *http.Request) (HeroJSON, error) {
 	h, err := c.Q.GetHero(r.Context())
 	return HeroJSON{Phrases: nonNil(h.Phrases), Description: h.Description}, err
@@ -94,31 +111,22 @@ func (c Content) hero(r *http.Request) (HeroJSON, error) {
 
 func (c Content) workExperiences(r *http.Request) ([]WorkExperienceJSON, error) {
 	rows, err := c.Q.ListWorkExperiences(r.Context())
-	return mapRows(rows, func(w db.ListWorkExperiencesRow) WorkExperienceJSON {
-		return WorkExperienceJSON{ID: w.ID.String(), Company: w.Company, Position: w.Position, Period: w.Period,
-			Description: w.Description, Link: link(w.Link), EmploymentType: w.EmploymentType}
-	}), err
+	return mapRows(rows, workJSON), err
 }
 
 func (c Content) education(r *http.Request) ([]EducationJSON, error) {
 	rows, err := c.Q.ListEducation(r.Context())
-	return mapRows(rows, func(e db.ListEducationRow) EducationJSON {
-		return EducationJSON{ID: e.ID.String(), University: e.University, Degree: e.Degree, Period: e.Period, Link: link(e.Link)}
-	}), err
+	return mapRows(rows, educationJSON), err
 }
 
 func (c Content) projects(r *http.Request) ([]ProjectJSON, error) {
 	rows, err := c.Q.ListProjects(r.Context())
-	return mapRows(rows, func(p db.ListProjectsRow) ProjectJSON {
-		return ProjectJSON{ID: p.ID.String(), Title: p.Title, Description: p.Description, Link: link(p.Link), Technologies: nonNil(p.Technologies)}
-	}), err
+	return mapRows(rows, projectJSON), err
 }
 
 func (c Content) journey(r *http.Request) ([]MilestoneJSON, error) {
 	rows, err := c.Q.ListMilestones(r.Context())
-	return mapRows(rows, func(m db.ListMilestonesRow) MilestoneJSON {
-		return MilestoneJSON{ID: m.ID.String(), Title: m.Title, Description: m.Description, Period: m.Period}
-	}), err
+	return mapRows(rows, milestoneJSON), err
 }
 
 // list serves one unpaginated collection.

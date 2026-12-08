@@ -21,3 +21,76 @@ FROM content.projects ORDER BY sort_position, id;
 -- name: ListMilestones :many
 SELECT id, title, description, period
 FROM content.milestones ORDER BY sort_position, id;
+
+-- name: CreateWorkExperience :one
+INSERT INTO content.work_experiences (sort_position, company, position, period, description, link, employment_type)
+VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.work_experiences), $1, $2, $3, $4, $5, $6)
+RETURNING id, company, position, period, description, link, employment_type;
+
+-- name: UpdateWorkExperience :one
+UPDATE content.work_experiences
+SET company = COALESCE(sqlc.narg(company), company),
+    position = COALESCE(sqlc.narg(position), position),
+    period = COALESCE(sqlc.narg(period), period),
+    description = COALESCE(sqlc.narg(description), description),
+    link = COALESCE(sqlc.narg(link), link),
+    employment_type = COALESCE(sqlc.narg(employment_type), employment_type),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, company, position, period, description, link, employment_type;
+
+-- name: DeleteWorkExperience :execrows
+DELETE FROM content.work_experiences WHERE id = $1;
+
+-- name: CreateEducation :one
+INSERT INTO content.education (sort_position, university, degree, period, link)
+VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.education), $1, $2, $3, $4)
+RETURNING id, university, degree, period, link;
+
+-- name: UpdateEducation :one
+UPDATE content.education
+SET university = COALESCE(sqlc.narg(university), university),
+    degree = COALESCE(sqlc.narg(degree), degree),
+    period = COALESCE(sqlc.narg(period), period),
+    link = COALESCE(sqlc.narg(link), link),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, university, degree, period, link;
+
+-- name: DeleteEducation :execrows
+DELETE FROM content.education WHERE id = $1;
+
+-- name: CreateProject :one
+INSERT INTO content.projects (sort_position, title, description, link, technologies)
+VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.projects), $1, $2, $3, $4)
+RETURNING id, title, description, link, technologies;
+
+-- name: UpdateProject :one
+UPDATE content.projects
+SET title = COALESCE(sqlc.narg(title), title),
+    description = COALESCE(sqlc.narg(description), description),
+    link = COALESCE(sqlc.narg(link), link),
+    technologies = COALESCE(sqlc.narg(technologies)::text[], technologies),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, link, technologies;
+
+-- name: DeleteProject :execrows
+DELETE FROM content.projects WHERE id = $1;
+
+-- name: CreateMilestone :one
+INSERT INTO content.milestones (sort_position, title, description, period)
+VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.milestones), $1, $2, $3)
+RETURNING id, title, description, period;
+
+-- name: UpdateMilestone :one
+UPDATE content.milestones
+SET title = COALESCE(sqlc.narg(title), title),
+    description = COALESCE(sqlc.narg(description), description),
+    period = COALESCE(sqlc.narg(period), period),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, period;
+
+-- name: DeleteMilestone :execrows
+DELETE FROM content.milestones WHERE id = $1;

@@ -11,6 +11,210 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createEducation = `-- name: CreateEducation :one
+INSERT INTO content.education (sort_position, university, degree, period, link)
+VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.education), $1, $2, $3, $4)
+RETURNING id, university, degree, period, link
+`
+
+type CreateEducationParams struct {
+	University string
+	Degree     string
+	Period     string
+	Link       pgtype.Text
+}
+
+type CreateEducationRow struct {
+	ID         pgtype.UUID
+	University string
+	Degree     string
+	Period     string
+	Link       pgtype.Text
+}
+
+func (q *Queries) CreateEducation(ctx context.Context, arg CreateEducationParams) (CreateEducationRow, error) {
+	row := q.db.QueryRow(ctx, createEducation,
+		arg.University,
+		arg.Degree,
+		arg.Period,
+		arg.Link,
+	)
+	var i CreateEducationRow
+	err := row.Scan(
+		&i.ID,
+		&i.University,
+		&i.Degree,
+		&i.Period,
+		&i.Link,
+	)
+	return i, err
+}
+
+const createMilestone = `-- name: CreateMilestone :one
+INSERT INTO content.milestones (sort_position, title, description, period)
+VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.milestones), $1, $2, $3)
+RETURNING id, title, description, period
+`
+
+type CreateMilestoneParams struct {
+	Title       string
+	Description string
+	Period      string
+}
+
+type CreateMilestoneRow struct {
+	ID          pgtype.UUID
+	Title       string
+	Description string
+	Period      string
+}
+
+func (q *Queries) CreateMilestone(ctx context.Context, arg CreateMilestoneParams) (CreateMilestoneRow, error) {
+	row := q.db.QueryRow(ctx, createMilestone, arg.Title, arg.Description, arg.Period)
+	var i CreateMilestoneRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Period,
+	)
+	return i, err
+}
+
+const createProject = `-- name: CreateProject :one
+INSERT INTO content.projects (sort_position, title, description, link, technologies)
+VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.projects), $1, $2, $3, $4)
+RETURNING id, title, description, link, technologies
+`
+
+type CreateProjectParams struct {
+	Title        string
+	Description  string
+	Link         pgtype.Text
+	Technologies []string
+}
+
+type CreateProjectRow struct {
+	ID           pgtype.UUID
+	Title        string
+	Description  string
+	Link         pgtype.Text
+	Technologies []string
+}
+
+func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (CreateProjectRow, error) {
+	row := q.db.QueryRow(ctx, createProject,
+		arg.Title,
+		arg.Description,
+		arg.Link,
+		arg.Technologies,
+	)
+	var i CreateProjectRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Link,
+		&i.Technologies,
+	)
+	return i, err
+}
+
+const createWorkExperience = `-- name: CreateWorkExperience :one
+INSERT INTO content.work_experiences (sort_position, company, position, period, description, link, employment_type)
+VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.work_experiences), $1, $2, $3, $4, $5, $6)
+RETURNING id, company, position, period, description, link, employment_type
+`
+
+type CreateWorkExperienceParams struct {
+	Company        string
+	Position       string
+	Period         string
+	Description    string
+	Link           pgtype.Text
+	EmploymentType string
+}
+
+type CreateWorkExperienceRow struct {
+	ID             pgtype.UUID
+	Company        string
+	Position       string
+	Period         string
+	Description    string
+	Link           pgtype.Text
+	EmploymentType string
+}
+
+func (q *Queries) CreateWorkExperience(ctx context.Context, arg CreateWorkExperienceParams) (CreateWorkExperienceRow, error) {
+	row := q.db.QueryRow(ctx, createWorkExperience,
+		arg.Company,
+		arg.Position,
+		arg.Period,
+		arg.Description,
+		arg.Link,
+		arg.EmploymentType,
+	)
+	var i CreateWorkExperienceRow
+	err := row.Scan(
+		&i.ID,
+		&i.Company,
+		&i.Position,
+		&i.Period,
+		&i.Description,
+		&i.Link,
+		&i.EmploymentType,
+	)
+	return i, err
+}
+
+const deleteEducation = `-- name: DeleteEducation :execrows
+DELETE FROM content.education WHERE id = $1
+`
+
+func (q *Queries) DeleteEducation(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEducation, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteMilestone = `-- name: DeleteMilestone :execrows
+DELETE FROM content.milestones WHERE id = $1
+`
+
+func (q *Queries) DeleteMilestone(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMilestone, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteProject = `-- name: DeleteProject :execrows
+DELETE FROM content.projects WHERE id = $1
+`
+
+func (q *Queries) DeleteProject(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProject, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteWorkExperience = `-- name: DeleteWorkExperience :execrows
+DELETE FROM content.work_experiences WHERE id = $1
+`
+
+func (q *Queries) DeleteWorkExperience(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWorkExperience, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getHero = `-- name: GetHero :one
 SELECT phrases, description FROM content.hero
 `
@@ -205,5 +409,194 @@ func (q *Queries) ReplaceHero(ctx context.Context, arg ReplaceHeroParams) (Repla
 	row := q.db.QueryRow(ctx, replaceHero, arg.Phrases, arg.Description)
 	var i ReplaceHeroRow
 	err := row.Scan(&i.Phrases, &i.Description)
+	return i, err
+}
+
+const updateEducation = `-- name: UpdateEducation :one
+UPDATE content.education
+SET university = COALESCE($2, university),
+    degree = COALESCE($3, degree),
+    period = COALESCE($4, period),
+    link = COALESCE($5, link),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, university, degree, period, link
+`
+
+type UpdateEducationParams struct {
+	ID         pgtype.UUID
+	University pgtype.Text
+	Degree     pgtype.Text
+	Period     pgtype.Text
+	Link       pgtype.Text
+}
+
+type UpdateEducationRow struct {
+	ID         pgtype.UUID
+	University string
+	Degree     string
+	Period     string
+	Link       pgtype.Text
+}
+
+func (q *Queries) UpdateEducation(ctx context.Context, arg UpdateEducationParams) (UpdateEducationRow, error) {
+	row := q.db.QueryRow(ctx, updateEducation,
+		arg.ID,
+		arg.University,
+		arg.Degree,
+		arg.Period,
+		arg.Link,
+	)
+	var i UpdateEducationRow
+	err := row.Scan(
+		&i.ID,
+		&i.University,
+		&i.Degree,
+		&i.Period,
+		&i.Link,
+	)
+	return i, err
+}
+
+const updateMilestone = `-- name: UpdateMilestone :one
+UPDATE content.milestones
+SET title = COALESCE($2, title),
+    description = COALESCE($3, description),
+    period = COALESCE($4, period),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, period
+`
+
+type UpdateMilestoneParams struct {
+	ID          pgtype.UUID
+	Title       pgtype.Text
+	Description pgtype.Text
+	Period      pgtype.Text
+}
+
+type UpdateMilestoneRow struct {
+	ID          pgtype.UUID
+	Title       string
+	Description string
+	Period      string
+}
+
+func (q *Queries) UpdateMilestone(ctx context.Context, arg UpdateMilestoneParams) (UpdateMilestoneRow, error) {
+	row := q.db.QueryRow(ctx, updateMilestone,
+		arg.ID,
+		arg.Title,
+		arg.Description,
+		arg.Period,
+	)
+	var i UpdateMilestoneRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Period,
+	)
+	return i, err
+}
+
+const updateProject = `-- name: UpdateProject :one
+UPDATE content.projects
+SET title = COALESCE($2, title),
+    description = COALESCE($3, description),
+    link = COALESCE($4, link),
+    technologies = COALESCE($5::text[], technologies),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, title, description, link, technologies
+`
+
+type UpdateProjectParams struct {
+	ID           pgtype.UUID
+	Title        pgtype.Text
+	Description  pgtype.Text
+	Link         pgtype.Text
+	Technologies []string
+}
+
+type UpdateProjectRow struct {
+	ID           pgtype.UUID
+	Title        string
+	Description  string
+	Link         pgtype.Text
+	Technologies []string
+}
+
+func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (UpdateProjectRow, error) {
+	row := q.db.QueryRow(ctx, updateProject,
+		arg.ID,
+		arg.Title,
+		arg.Description,
+		arg.Link,
+		arg.Technologies,
+	)
+	var i UpdateProjectRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Link,
+		&i.Technologies,
+	)
+	return i, err
+}
+
+const updateWorkExperience = `-- name: UpdateWorkExperience :one
+UPDATE content.work_experiences
+SET company = COALESCE($2, company),
+    position = COALESCE($3, position),
+    period = COALESCE($4, period),
+    description = COALESCE($5, description),
+    link = COALESCE($6, link),
+    employment_type = COALESCE($7, employment_type),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, company, position, period, description, link, employment_type
+`
+
+type UpdateWorkExperienceParams struct {
+	ID             pgtype.UUID
+	Company        pgtype.Text
+	Position       pgtype.Text
+	Period         pgtype.Text
+	Description    pgtype.Text
+	Link           pgtype.Text
+	EmploymentType pgtype.Text
+}
+
+type UpdateWorkExperienceRow struct {
+	ID             pgtype.UUID
+	Company        string
+	Position       string
+	Period         string
+	Description    string
+	Link           pgtype.Text
+	EmploymentType string
+}
+
+func (q *Queries) UpdateWorkExperience(ctx context.Context, arg UpdateWorkExperienceParams) (UpdateWorkExperienceRow, error) {
+	row := q.db.QueryRow(ctx, updateWorkExperience,
+		arg.ID,
+		arg.Company,
+		arg.Position,
+		arg.Period,
+		arg.Description,
+		arg.Link,
+		arg.EmploymentType,
+	)
+	var i UpdateWorkExperienceRow
+	err := row.Scan(
+		&i.ID,
+		&i.Company,
+		&i.Position,
+		&i.Period,
+		&i.Description,
+		&i.Link,
+		&i.EmploymentType,
+	)
 	return i, err
 }

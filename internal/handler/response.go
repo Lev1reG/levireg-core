@@ -27,6 +27,7 @@ const (
 	CodeWalletNameTaken     = "wallet_name_taken"
 	CodeWalletNotFound      = "wallet_not_found"
 	CodeWalletInUse         = "wallet_in_use"
+	CodeContentNotFound     = "content_not_found"
 )
 
 // Envelope is the shape of every /api/v1 response. Code is the stable contract

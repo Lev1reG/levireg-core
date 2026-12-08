@@ -544,6 +544,88 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/{collection}:
+    post:
+      summary: Create a Content item (Superadmin only)
+      description: |
+        Appends a new item last in the collection and returns it. Every text field is required and non-empty after trimming; `link` is optional but, when present, must be an absolute `http(s)://` URL. `employment_type` must be one of the five values. `technologies` needs at least 1 non-empty item. Markdown is stored as-is. An unknown collection returns `content_not_found`.
+      operationId: createContentItem
+      tags: [Content]
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ContentCollection" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContentItemInput" }
+      responses:
+        "201":
+          description: "Code `ok` with the created item."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ContentItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/{collection}/{id}:
+    patch:
+      summary: Partially update a Content item (Superadmin only)
+      description: Only the sent fields change; they follow the same validation as create. A sent `link` cannot be cleared.
+      operationId: updateContentItem
+      tags: [Content]
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ContentCollection" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContentItemInput" }
+      responses:
+        "200":
+          description: "Code `ok` with the updated item."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ContentItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      summary: Permanently delete a Content item (Superadmin only)
+      operationId: deleteContentItem
+      tags: [Content]
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ContentCollection" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /api/v1/budget/wallets:
     get:
       summary: List own Wallets
@@ -828,6 +910,7 @@ components:
         - category_name_taken
         - category_not_found
         - category_in_use
+        - content_not_found
         - transaction_not_found
         - wallet_name_taken
         - wallet_not_found
@@ -894,6 +977,27 @@ components:
         title: { type: string }
         description: { type: string }
         period: { type: string }
+    ContentItem:
+      description: The item of the addressed collection.
+      oneOf:
+        - { $ref: "#/components/schemas/WorkExperience" }
+        - { $ref: "#/components/schemas/Education" }
+        - { $ref: "#/components/schemas/Project" }
+        - { $ref: "#/components/schemas/Milestone" }
+    ContentItemInput:
+      type: object
+      description: Fields of the addressed collection (see its item schema, without `id`). Create needs all but `link`; PATCH needs at least the fields to change.
+      properties:
+        company: { type: string }
+        position: { type: string }
+        university: { type: string }
+        degree: { type: string }
+        title: { type: string }
+        description: { type: string }
+        period: { type: string }
+        link: { type: string, description: Absolute http(s) URL. }
+        employment_type: { type: string, enum: [Full-Time, Part-Time, Internship, Contract, Freelance] }
+        technologies: { type: array, minItems: 1, items: { type: string, minLength: 1 } }
     Content:
       type: object
       required: [hero, work_experiences, education, projects, journey]
@@ -1051,7 +1155,18 @@ components:
         role: { type: string, enum: [superadmin, member] }
         created_at: { type: string, format: date-time }
         approved_at: { type: [string, "null"], format: date-time, description: Null for a Pending User. }
+  parameters:
+    ContentCollection:
+      name: collection
+      in: path
+      required: true
+      schema: { type: string, enum: [work-experiences, education, projects, journey] }
   responses:
+    ContentNotFound:
+      description: "Code `content_not_found`: unknown collection, unknown id or malformed id."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
     TransactionNotFound:
       description: "Code `transaction_not_found`: unknown id, malformed id or another User's Transaction."
       content:

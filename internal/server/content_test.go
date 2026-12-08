@@ -113,3 +113,117 @@ func TestReplaceHero(t *testing.T) {
 		t.Fatalf("hero = %+v", c.Hero)
 	}
 }
+
+func listItems(t *testing.T, e *testEnv, coll string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	if err := json.Unmarshal(e.do("GET", contentPath+"/"+coll, "", nil).Data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestContentWrites(t *testing.T) {
+	e := newEnv(t)
+	e.seed("alice", auth.RoleMember, true)
+	e.seed("root", auth.RoleSuperadmin, true)
+	member, root := e.token("alice"), e.token("root")
+
+	cases := []struct {
+		coll    string
+		valid   map[string]any
+		patch   map[string]any
+		field   string // text field changed by patch
+		invalid map[string]map[string]any
+	}{
+		{"work-experiences",
+			map[string]any{"company": " Acme ", "position": "Dev", "period": "2026", "description": "**md**", "employment_type": "Contract"},
+			map[string]any{"position": "Lead"}, "position",
+			map[string]map[string]any{
+				"empty company":  {"company": " ", "position": "p", "period": "x", "description": "d", "employment_type": "Contract"},
+				"bad type":       {"company": "c", "position": "p", "period": "x", "description": "d", "employment_type": "Boss"},
+				"relative href":  {"company": "c", "position": "p", "period": "x", "description": "d", "employment_type": "Contract", "link": "/x"},
+				"missing fields": {},
+			}},
+		{"education",
+			map[string]any{"university": "U", "degree": "D", "period": "2020", "link": "https://u.edu"},
+			map[string]any{"degree": "MSc"}, "degree",
+			map[string]map[string]any{"ftp link": {"university": "U", "degree": "D", "period": "p", "link": "ftp://x.io"}}},
+		{"projects",
+			map[string]any{"title": "P", "description": "d", "technologies": []string{" Go ", "SQL"}},
+			map[string]any{"title": "Q"}, "title",
+			map[string]map[string]any{
+				"no tech":    {"title": "P", "description": "d", "technologies": []string{}},
+				"blank tech": {"title": "P", "description": "d", "technologies": []string{" "}},
+				"null tech":  {"title": "P", "description": "d"},
+			}},
+		{"journey",
+			map[string]any{"title": "T", "description": "d", "period": "now"},
+			map[string]any{"period": "later"}, "period",
+			map[string]map[string]any{"blank": {"title": "T", "description": " ", "period": "p"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.coll, func(t *testing.T) {
+			path := contentPath + "/" + c.coll
+			want(t, e.do("POST", path, "", c.valid), 401, "unauthorized")
+			want(t, e.do("POST", path, member, c.valid), 403, "forbidden")
+			want(t, e.do("PATCH", path+"/x", member, c.patch), 403, "forbidden")
+			want(t, e.do("DELETE", path+"/x", "", nil), 401, "unauthorized")
+			before := len(listItems(t, e, c.coll))
+
+			for name, b := range c.invalid {
+				r := e.do("POST", path, root, b)
+				if r.Status != 422 || r.Code != "validation_failed" || len(r.Errors) == 0 {
+					t.Fatalf("%s: got %d %q %v", name, r.Status, r.Code, r.Errors)
+				}
+			}
+			if n := len(listItems(t, e, c.coll)); n != before {
+				t.Fatalf("invalid create changed count %d -> %d", before, n)
+			}
+
+			r := e.do("POST", path, root, c.valid)
+			want(t, r, 201, "ok")
+			var created map[string]any
+			_ = json.Unmarshal(r.Data, &created)
+			id, _ := created["id"].(string)
+			t.Cleanup(func() { e.do("DELETE", path+"/"+id, root, nil) })
+			items := listItems(t, e, c.coll)
+			if len(items) != before+1 || items[len(items)-1]["id"] != id {
+				t.Fatalf("created item not appended last: %v", items)
+			}
+
+			r = e.do("PATCH", path+"/"+id, root, c.patch)
+			want(t, r, 200, "ok")
+			var patched map[string]any
+			_ = json.Unmarshal(r.Data, &patched)
+			for k, v := range created {
+				wantV := v
+				if pv, ok := c.patch[k]; ok {
+					wantV = pv
+				}
+				if k == "technologies" || k == "link" {
+					continue // compared via JSON below
+				}
+				if patched[k] != wantV {
+					t.Fatalf("%s: patched %v, want %v", k, patched[k], wantV)
+				}
+			}
+			if a, _ := json.Marshal(created["technologies"]); string(a) != "null" {
+				if b, _ := json.Marshal(patched["technologies"]); string(a) != string(b) {
+					t.Fatalf("technologies changed: %s -> %s", a, b)
+				}
+			}
+			r = e.do("PATCH", path+"/"+id, root, map[string]any{c.field: " "})
+			want(t, r, 422, "validation_failed")
+
+			want(t, e.do("PATCH", path+"/00000000-0000-0000-0000-000000000000", root, c.patch), 404, "content_not_found")
+			want(t, e.do("PATCH", path+"/not-a-uuid", root, c.patch), 404, "content_not_found")
+			want(t, e.do("DELETE", path+"/"+id, root, nil), 200, "ok")
+			want(t, e.do("DELETE", path+"/"+id, root, nil), 404, "content_not_found")
+			if n := len(listItems(t, e, c.coll)); n != before {
+				t.Fatalf("count %d, want %d", n, before)
+			}
+		})
+	}
+	want(t, e.do("POST", contentPath+"/nope", root, map[string]any{}), 404, "content_not_found")
+}
