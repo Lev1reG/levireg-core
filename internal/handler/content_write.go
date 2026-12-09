@@ -162,12 +162,15 @@ type resource[B any, R any] struct {
 	create   func(context.Context, B) (R, error)
 	update   func(context.Context, pgtype.UUID, B) (R, error)
 	remove   func(context.Context, pgtype.UUID) (int64, error)
+	ids      func(context.Context) ([]pgtype.UUID, error)
+	reorder  func(context.Context, []pgtype.UUID) error
 }
 
 type writer interface {
 	Create(http.ResponseWriter, *http.Request)
 	Update(http.ResponseWriter, *http.Request)
 	Delete(http.ResponseWriter, *http.Request)
+	Reorder(http.ResponseWriter, *http.Request)
 }
 
 func contentNotFound(w http.ResponseWriter) {
@@ -251,7 +254,9 @@ func (x resource[B, R]) Delete(w http.ResponseWriter, r *http.Request) {
 		contentNotFound(w)
 		return
 	}
+	x.mu.Lock() // serialise with Reorder's id check
 	n, err := x.remove(r.Context(), id)
+	x.mu.Unlock()
 	switch {
 	case err != nil:
 		serverError(w, r, err)
@@ -260,6 +265,64 @@ func (x resource[B, R]) Delete(w http.ResponseWriter, r *http.Request) {
 	default:
 		WriteCode(w, http.StatusOK, CodeOK, "deleted")
 	}
+}
+
+// Reorder sets positions from the full ordered id list. The single UPDATE is
+// one statement, so a failure never leaves a half-swapped order; mu keeps a
+// concurrent create or delete from slipping in between the id check and the
+// update (process-local, see resource.mu).
+func (x resource[B, R]) Reorder(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || dec.More() {
+		WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid JSON body", nil)
+		return
+	}
+	invalid := func(msg string) {
+		WriteError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "invalid order", map[string]string{"ids": msg})
+	}
+	if body.IDs == nil {
+		invalid("is required")
+		return
+	}
+	ids := make([]pgtype.UUID, len(body.IDs))
+	seen := make(map[pgtype.UUID]bool, len(ids))
+	for i, s := range body.IDs {
+		if ids[i].Scan(s) != nil {
+			invalid("must contain only valid ids")
+			return
+		}
+		if seen[ids[i]] {
+			invalid("must not contain duplicate ids")
+			return
+		}
+		seen[ids[i]] = true
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	current, err := x.ids(r.Context())
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	if len(current) != len(ids) {
+		invalid("must contain every current id exactly once")
+		return
+	}
+	for _, id := range current {
+		if !seen[id] {
+			invalid("must contain every current id exactly once")
+			return
+		}
+	}
+	if err := x.reorder(r.Context(), ids); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	WriteCode(w, http.StatusOK, CodeOK, "reordered")
 }
 
 // NewContent builds the Content handlers; the write resources (and their
@@ -284,7 +347,9 @@ func writers(q *db.Queries) map[string]writer {
 					Period: text(b.Period), Description: text(b.Description), Link: text(b.Link), EmploymentType: text(b.EmploymentType)})
 				return workJSON(db.ListWorkExperiencesRow(row)), err
 			},
-			remove: q.DeleteWorkExperience,
+			remove:  q.DeleteWorkExperience,
+			ids:     q.ListWorkExperiencesIDs,
+			reorder: q.ReorderWorkExperiences,
 		},
 		"education": resource[educationBody, EducationJSON]{
 			mu:       new(sync.Mutex),
@@ -298,7 +363,9 @@ func writers(q *db.Queries) map[string]writer {
 					Period: text(b.Period), Link: text(b.Link)})
 				return educationJSON(db.ListEducationRow(row)), err
 			},
-			remove: q.DeleteEducation,
+			remove:  q.DeleteEducation,
+			ids:     q.ListEducationIDs,
+			reorder: q.ReorderEducation,
 		},
 		"projects": resource[projectBody, ProjectJSON]{
 			mu:       new(sync.Mutex),
@@ -312,7 +379,9 @@ func writers(q *db.Queries) map[string]writer {
 					Link: text(b.Link), Technologies: b.Technologies})
 				return projectJSON(db.ListProjectsRow(row)), err
 			},
-			remove: q.DeleteProject,
+			remove:  q.DeleteProject,
+			ids:     q.ListProjectsIDs,
+			reorder: q.ReorderProjects,
 		},
 		"journey": resource[milestoneBody, MilestoneJSON]{
 			mu:       new(sync.Mutex),
@@ -325,7 +394,9 @@ func writers(q *db.Queries) map[string]writer {
 				row, err := q.UpdateMilestone(ctx, db.UpdateMilestoneParams{ID: id, Title: text(b.Title), Description: text(b.Description), Period: text(b.Period)})
 				return milestoneJSON(db.ListMilestonesRow(row)), err
 			},
-			remove: q.DeleteMilestone,
+			remove:  q.DeleteMilestone,
+			ids:     q.ListMilestonesIDs,
+			reorder: q.ReorderMilestones,
 		},
 	}
 }
@@ -353,4 +424,9 @@ func (c Content) Update(w http.ResponseWriter, r *http.Request) {
 // Delete serves DELETE /content/{collection}/{id}.
 func (c Content) Delete(w http.ResponseWriter, r *http.Request) {
 	c.dispatch(w, r, func(x writer) http.HandlerFunc { return x.Delete })
+}
+
+// Reorder serves PUT /content/{collection}/order.
+func (c Content) Reorder(w http.ResponseWriter, r *http.Request) {
+	c.dispatch(w, r, func(x writer) http.HandlerFunc { return x.Reorder })
 }

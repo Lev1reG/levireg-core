@@ -270,6 +270,30 @@ func (q *Queries) ListEducation(ctx context.Context) ([]ListEducationRow, error)
 	return items, nil
 }
 
+const listEducationIDs = `-- name: ListEducationIDs :many
+SELECT id FROM content.education
+`
+
+func (q *Queries) ListEducationIDs(ctx context.Context) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listEducationIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMilestones = `-- name: ListMilestones :many
 SELECT id, title, description, period
 FROM content.milestones ORDER BY sort_position, id
@@ -300,6 +324,30 @@ func (q *Queries) ListMilestones(ctx context.Context) ([]ListMilestonesRow, erro
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMilestonesIDs = `-- name: ListMilestonesIDs :many
+SELECT id FROM content.milestones
+`
+
+func (q *Queries) ListMilestonesIDs(ctx context.Context) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listMilestonesIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -339,6 +387,30 @@ func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectsIDs = `-- name: ListProjectsIDs :many
+SELECT id FROM content.projects
+`
+
+func (q *Queries) ListProjectsIDs(ctx context.Context) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listProjectsIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -387,6 +459,70 @@ func (q *Queries) ListWorkExperiences(ctx context.Context) ([]ListWorkExperience
 		return nil, err
 	}
 	return items, nil
+}
+
+const listWorkExperiencesIDs = `-- name: ListWorkExperiencesIDs :many
+SELECT id FROM content.work_experiences
+`
+
+func (q *Queries) ListWorkExperiencesIDs(ctx context.Context) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listWorkExperiencesIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reorderEducation = `-- name: ReorderEducation :exec
+UPDATE content.education AS t SET sort_position = o.ord::int, updated_at = now()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id
+`
+
+func (q *Queries) ReorderEducation(ctx context.Context, dollar_1 []pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, reorderEducation, dollar_1)
+	return err
+}
+
+const reorderMilestones = `-- name: ReorderMilestones :exec
+UPDATE content.milestones AS t SET sort_position = o.ord::int, updated_at = now()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id
+`
+
+func (q *Queries) ReorderMilestones(ctx context.Context, dollar_1 []pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, reorderMilestones, dollar_1)
+	return err
+}
+
+const reorderProjects = `-- name: ReorderProjects :exec
+UPDATE content.projects AS t SET sort_position = o.ord::int, updated_at = now()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id
+`
+
+func (q *Queries) ReorderProjects(ctx context.Context, dollar_1 []pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, reorderProjects, dollar_1)
+	return err
+}
+
+const reorderWorkExperiences = `-- name: ReorderWorkExperiences :exec
+UPDATE content.work_experiences AS t SET sort_position = o.ord::int, updated_at = now()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id
+`
+
+func (q *Queries) ReorderWorkExperiences(ctx context.Context, dollar_1 []pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, reorderWorkExperiences, dollar_1)
+	return err
 }
 
 const replaceHero = `-- name: ReplaceHero :one

@@ -61,6 +61,7 @@ func New(log *zap.Logger, addr string, pool DB, origins []string) *http.Server {
 			r.Use(a.Require, handler.RequireSuperadmin)
 			r.Put("/content/hero", c.ReplaceHero)
 			r.Post("/content/{collection}", c.Create)
+			r.Put("/content/{collection}/order", c.Reorder)
 			r.Patch("/content/{collection}/{id}", c.Update)
 			r.Delete("/content/{collection}/{id}", c.Delete)
 		})

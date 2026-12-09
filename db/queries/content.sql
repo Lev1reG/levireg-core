@@ -94,3 +94,31 @@ RETURNING id, title, description, period;
 
 -- name: DeleteMilestone :execrows
 DELETE FROM content.milestones WHERE id = $1;
+
+-- name: ListWorkExperiencesIDs :many
+SELECT id FROM content.work_experiences;
+
+-- name: ReorderWorkExperiences :exec
+UPDATE content.work_experiences AS t SET sort_position = o.ord::int, updated_at = now()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id;
+
+-- name: ListEducationIDs :many
+SELECT id FROM content.education;
+
+-- name: ReorderEducation :exec
+UPDATE content.education AS t SET sort_position = o.ord::int, updated_at = now()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id;
+
+-- name: ListProjectsIDs :many
+SELECT id FROM content.projects;
+
+-- name: ReorderProjects :exec
+UPDATE content.projects AS t SET sort_position = o.ord::int, updated_at = now()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id;
+
+-- name: ListMilestonesIDs :many
+SELECT id FROM content.milestones;
+
+-- name: ReorderMilestones :exec
+UPDATE content.milestones AS t SET sort_position = o.ord::int, updated_at = now()
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id;

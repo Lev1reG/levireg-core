@@ -576,6 +576,36 @@ paths:
         "404": { $ref: "#/components/responses/ContentNotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/{collection}/order:
+    put:
+      summary: Reorder a Content collection (Superadmin only)
+      description: Send every current id of the collection exactly once, in the new order. A missing, unknown, duplicate or malformed id gives a Field error on `ids`. The order is set in one statement, so it is never half-applied.
+      operationId: reorderContent
+      tags: [Content]
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/ContentCollection" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /api/v1/content/{collection}/{id}:
     patch:
       summary: Partially update a Content item (Superadmin only)

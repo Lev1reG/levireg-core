@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -306,5 +307,96 @@ func TestContentWriteEdgeCases(t *testing.T) {
 	if err := e.pool.QueryRow(context.Background(),
 		"SELECT count(*) FROM (SELECT sort_position FROM content.projects GROUP BY 1 HAVING count(*) > 1) d").Scan(&dup); err != nil || dup != 0 {
 		t.Fatalf("duplicate sort_position groups: %d (%v)", dup, err)
+	}
+}
+
+func TestReorderContent(t *testing.T) {
+	e := newEnv(t)
+	e.seed("alice", auth.RoleMember, true)
+	e.seed("root", auth.RoleSuperadmin, true)
+	member, root := e.token("alice"), e.token("root")
+
+	ids := func(coll string) []string {
+		var out []string
+		for _, it := range listItems(t, e, coll) {
+			out = append(out, it["id"].(string))
+		}
+		return out
+	}
+	extra := map[string]map[string]any{
+		"work-experiences": {"company": "C", "position": "P", "period": "x", "description": "d", "employment_type": "Contract"},
+		"education":        {"university": "U", "degree": "D", "period": "x"},
+		"projects":         {"title": "T", "description": "d", "technologies": []string{"Go"}},
+		"journey":          {"title": "T", "description": "d", "period": "x"},
+	}
+	for coll, item := range extra {
+		t.Run(coll, func(t *testing.T) {
+			path := contentPath + "/" + coll + "/order"
+			// top up to 2 items so a reorder is observable on thinly seeded collections
+			for len(ids(coll)) < 2 {
+				r := e.do("POST", contentPath+"/"+coll, root, item)
+				want(t, r, 201, "ok")
+				var created map[string]any
+				_ = json.Unmarshal(r.Data, &created)
+				t.Cleanup(func() { e.do("DELETE", contentPath+"/"+coll+"/"+created["id"].(string), root, nil) })
+			}
+			orig := ids(coll)
+			rev := slices.Clone(orig)
+			slices.Reverse(rev)
+			body := func(ids []string) map[string]any { return map[string]any{"ids": ids} }
+
+			want(t, e.do("PUT", path, "", body(rev)), 401, "unauthorized")
+			want(t, e.do("PUT", path, member, body(rev)), 403, "forbidden")
+
+			zero := "00000000-0000-0000-0000-000000000000"
+			bad := map[string][]string{
+				"missing":   orig[1:],
+				"unknown":   append([]string{zero}, orig[1:]...),
+				"duplicate": append([]string{orig[0]}, orig...),
+				"malformed": append([]string{"nope"}, orig[1:]...),
+				"empty":     {},
+			}
+			for name, b := range bad {
+				r := e.do("PUT", path, root, body(b))
+				if r.Status != 422 || r.Code != "validation_failed" || r.Errors["ids"] == "" {
+					t.Fatalf("%s: got %d %q %v", name, r.Status, r.Code, r.Errors)
+				}
+			}
+			want(t, e.do("PUT", path, root, map[string]any{}), 422, "validation_failed")
+			if got := ids(coll); !slices.Equal(got, orig) {
+				t.Fatalf("rejected reorder changed order")
+			}
+
+			t.Cleanup(func() { e.do("PUT", path, root, body(orig)) })
+			want(t, e.do("PUT", path, root, body(rev)), 200, "ok")
+			if got := ids(coll); !slices.Equal(got, rev) {
+				t.Fatalf("list order %v, want %v", got, rev)
+			}
+		})
+	}
+	want(t, e.do("PUT", contentPath+"/nope/order", root, map[string]any{"ids": []string{}}), 404, "content_not_found")
+
+	// aggregate read follows the new order too
+	path := contentPath + "/projects/order"
+	orig := ids("projects")
+	t.Cleanup(func() { e.do("PUT", path, root, map[string]any{"ids": orig}) })
+	rev := slices.Clone(orig)
+	slices.Reverse(rev)
+	want(t, e.do("PUT", path, root, map[string]any{"ids": rev}), 200, "ok")
+	var agg contentResp
+	if err := json.Unmarshal(e.do("GET", contentPath, "", nil).Data, &agg); err != nil {
+		t.Fatal(err)
+	}
+	items := listItems(t, e, "projects")
+	if len(agg.Projects) != len(items) {
+		t.Fatalf("aggregate has %d projects, list %d", len(agg.Projects), len(items))
+	}
+	for i, it := range items {
+		if agg.Projects[i].Title != it["title"] {
+			t.Fatalf("aggregate order differs from list at %d", i)
+		}
+	}
+	if got := ids("projects"); !slices.Equal(got, rev) {
+		t.Fatalf("order %v, want %v", got, rev)
 	}
 }
