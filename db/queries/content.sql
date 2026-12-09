@@ -122,3 +122,9 @@ SELECT id FROM content.milestones;
 -- name: ReorderMilestones :exec
 UPDATE content.milestones AS t SET sort_position = o.ord::int, updated_at = now()
 FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, ord) WHERE t.id = o.id;
+
+-- name: GetPublishState :one
+SELECT version, published_version, changed_at, published_at FROM content.publish_state;
+
+-- name: MarkPublished :exec
+UPDATE content.publish_state SET published_version = GREATEST(published_version, $1), published_at = now();

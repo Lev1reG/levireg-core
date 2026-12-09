@@ -105,6 +105,14 @@ type ContentProject struct {
 	UpdatedAt    pgtype.Timestamptz
 }
 
+type ContentPublishState struct {
+	ID               bool
+	Version          int64
+	PublishedVersion int64
+	ChangedAt        pgtype.Timestamptz
+	PublishedAt      pgtype.Timestamptz
+}
+
 type ContentWorkExperience struct {
 	ID             pgtype.UUID
 	SortPosition   int32

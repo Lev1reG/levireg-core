@@ -428,13 +428,51 @@ func TestPublish(t *testing.T) {
 		t.Fatal("hook called without Superadmin")
 	}
 
+	want(t, e.do("GET", path, "", nil), 401, "unauthorized")
+	want(t, e.do("GET", path, member, nil), 403, "forbidden")
+	unpublished := func() bool {
+		t.Helper()
+		r := e.do("GET", path, root, nil)
+		want(t, r, 200, "ok")
+		var s struct {
+			Unpublished bool    `json:"unpublished_changes"`
+			ChangedAt   *string `json:"changed_at"`
+		}
+		if err := json.Unmarshal(r.Data, &s); err != nil {
+			t.Fatal(err)
+		}
+		if s.Unpublished && s.ChangedAt == nil && hits.Load() > 0 {
+			t.Fatal("unpublished after a Publish but changed_at is null")
+		}
+		return s.Unpublished
+	}
+	var agg contentResp
+	if err := json.Unmarshal(e.do("GET", contentPath, "", nil).Data, &agg); err != nil {
+		t.Fatal(err)
+	}
+	touch := func() { // same Hero, still a write
+		t.Helper()
+		want(t, e.do("PUT", contentPath+"/hero", root, agg.Hero), 200, "ok")
+	}
+
+	touch()
+	if !unpublished() {
+		t.Fatal("write not reported as Unpublished changes")
+	}
 	want(t, e.do("POST", path, root, nil), 200, "ok")
 	if hits.Load() != 1 {
 		t.Fatalf("hook hits = %d, want 1", hits.Load())
 	}
+	if unpublished() {
+		t.Fatal("Unpublished changes right after Publish")
+	}
 
+	touch()
 	status.Store(500)
 	want(t, e.do("POST", path, root, nil), 502, "publish_failed")
+	if !unpublished() {
+		t.Fatal("failed Publish cleared Unpublished changes")
+	}
 
 	hook.Close() // now unreachable
 	want(t, e.do("POST", path, root, nil), 502, "publish_failed")

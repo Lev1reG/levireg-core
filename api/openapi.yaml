@@ -577,9 +577,29 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
   /api/v1/content/publish:
+    get:
+      summary: Unpublished changes (Superadmin only)
+      description: Whether Content changed since the last Publish. Any Content write counts, even one later undone by hand. Before the first Publish, `unpublished_changes` is always true. Never blocks a Publish.
+      operationId: getPublishStatus
+      tags: [Content]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/PublishStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
     post:
       summary: Publish Content (Superadmin only)
-      description: Calls the Netlify build hook so the static site rebuilds with the current Content. `publish_failed` means the site did not rebuild; the hook URL is not configured, Netlify refused it, or it could not be reached in time.
+      description: Calls the Netlify build hook so the static site rebuilds with the current Content. On `ok`, Content as it was just before the call counts as published; later edits stay Unpublished changes. A build that Netlify accepts but later fails still counts. `publish_failed` means the site did not rebuild; the hook URL is not configured, Netlify refused it, or it could not be reached in time.
       operationId: publishContent
       tags: [Content]
       security: [{ session: [] }]
@@ -591,6 +611,7 @@ paths:
               schema: { $ref: "#/components/schemas/Envelope" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/InternalError" }
         "502":
           description: "Code `publish_failed`: the site did not rebuild."
           content:
@@ -985,6 +1006,13 @@ components:
       properties:
         name: { type: string, description: Trimmed; 1 to 50 characters. }
         direction: { $ref: "#/components/schemas/Direction" }
+    PublishStatus:
+      type: object
+      required: [unpublished_changes, changed_at, published_at]
+      properties:
+        unpublished_changes: { type: boolean }
+        changed_at: { type: [string, "null"], format: date-time, description: Last Content write; null if none since this was tracked. }
+        published_at: { type: [string, "null"], format: date-time, description: Last successful Publish; null if never. }
     Hero:
       type: object
       required: [phrases, description]

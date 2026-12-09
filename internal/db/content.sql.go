@@ -231,6 +231,29 @@ func (q *Queries) GetHero(ctx context.Context) (GetHeroRow, error) {
 	return i, err
 }
 
+const getPublishState = `-- name: GetPublishState :one
+SELECT version, published_version, changed_at, published_at FROM content.publish_state
+`
+
+type GetPublishStateRow struct {
+	Version          int64
+	PublishedVersion int64
+	ChangedAt        pgtype.Timestamptz
+	PublishedAt      pgtype.Timestamptz
+}
+
+func (q *Queries) GetPublishState(ctx context.Context) (GetPublishStateRow, error) {
+	row := q.db.QueryRow(ctx, getPublishState)
+	var i GetPublishStateRow
+	err := row.Scan(
+		&i.Version,
+		&i.PublishedVersion,
+		&i.ChangedAt,
+		&i.PublishedAt,
+	)
+	return i, err
+}
+
 const listEducation = `-- name: ListEducation :many
 SELECT id, university, degree, period, link
 FROM content.education ORDER BY sort_position, id
@@ -483,6 +506,15 @@ func (q *Queries) ListWorkExperiencesIDs(ctx context.Context) ([]pgtype.UUID, er
 		return nil, err
 	}
 	return items, nil
+}
+
+const markPublished = `-- name: MarkPublished :exec
+UPDATE content.publish_state SET published_version = GREATEST(published_version, $1), published_at = now()
+`
+
+func (q *Queries) MarkPublished(ctx context.Context, publishedVersion int64) error {
+	_, err := q.db.Exec(ctx, markPublished, publishedVersion)
+	return err
 }
 
 const reorderEducation = `-- name: ReorderEducation :exec

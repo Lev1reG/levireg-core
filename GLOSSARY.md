@@ -157,5 +157,9 @@ Free text describing when a Work experience, Education or Milestone happened, wr
 _Avoid_: date range, start/end date
 
 **Publish**:
-A Superadmin asking for the public website to be rebuilt so it shows the current Content. Changes to Content are invisible on the website until the next Publish. There is no draft: Content is always what the next Publish shows.
+A Superadmin asking for the public website to be rebuilt so it shows the current Content. Changes to Content are invisible on the website until the next Publish. There is no draft: Content is always what the next Publish shows. A Publish counts once Netlify accepts the rebuild request, even if the build later fails.
 _Avoid_: deploy, release, sync
+
+**Unpublished changes**:
+Whether Content has changed since the last Publish. Any change counts, even one later undone by hand. Before the first Publish, there are always Unpublished changes. Never blocks a Publish.
+_Avoid_: dirty, draft, pending changes, out of sync
