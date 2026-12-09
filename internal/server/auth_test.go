@@ -52,9 +52,11 @@ type testEnv struct {
 	pool *pgxpool.Pool
 }
 
-func newEnv(t *testing.T) *testEnv {
+func newEnv(t *testing.T) *testEnv { return newEnvHook(t, "") }
+
+func newEnvHook(t *testing.T, hookURL string) *testEnv {
 	pool := testPool(t)
-	return &testEnv{t: t, h: New(zap.NewNop(), ":0", pool, nil).Handler, pool: pool}
+	return &testEnv{t: t, h: New(zap.NewNop(), ":0", pool, nil, hookURL).Handler, pool: pool}
 }
 
 func (e *testEnv) seed(username, role string, approved bool) {

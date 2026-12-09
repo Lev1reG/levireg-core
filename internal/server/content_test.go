@@ -3,8 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Lev1reG/levireg-core/internal/auth"
@@ -399,4 +402,44 @@ func TestReorderContent(t *testing.T) {
 	if got := ids("projects"); !slices.Equal(got, rev) {
 		t.Fatalf("order %v, want %v", got, rev)
 	}
+}
+
+func TestPublish(t *testing.T) {
+	var hits atomic.Int32
+	var status atomic.Int32
+	status.Store(200)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			hits.Add(1)
+		}
+		w.WriteHeader(int(status.Load()))
+	}))
+	defer hook.Close()
+
+	e := newEnvHook(t, hook.URL)
+	e.seed("alice", auth.RoleMember, true)
+	e.seed("root", auth.RoleSuperadmin, true)
+	member, root := e.token("alice"), e.token("root")
+	const path = contentPath + "/publish"
+
+	want(t, e.do("POST", path, "", nil), 401, "unauthorized")
+	want(t, e.do("POST", path, member, nil), 403, "forbidden")
+	if hits.Load() != 0 {
+		t.Fatal("hook called without Superadmin")
+	}
+
+	want(t, e.do("POST", path, root, nil), 200, "ok")
+	if hits.Load() != 1 {
+		t.Fatalf("hook hits = %d, want 1", hits.Load())
+	}
+
+	status.Store(500)
+	want(t, e.do("POST", path, root, nil), 502, "publish_failed")
+
+	hook.Close() // now unreachable
+	want(t, e.do("POST", path, root, nil), 502, "publish_failed")
+
+	e = newEnvHook(t, "")
+	e.seed("root", auth.RoleSuperadmin, true)
+	want(t, e.do("POST", path, e.token("root"), nil), 502, "publish_failed")
 }

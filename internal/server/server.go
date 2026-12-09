@@ -21,7 +21,7 @@ type DB interface {
 }
 
 // origins are the browser origins allowed to call /api/v1 with credentials.
-func New(log *zap.Logger, addr string, pool DB, origins []string) *http.Server {
+func New(log *zap.Logger, addr string, pool DB, origins []string, buildHookURL string) *http.Server {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	// nginx on the same host sets X-Real-IP; trust it only from loopback.
@@ -59,6 +59,7 @@ func New(log *zap.Logger, addr string, pool DB, origins []string) *http.Server {
 		r.Get("/content/journey", c.ListJourney)
 		r.Group(func(r chi.Router) {
 			r.Use(a.Require, handler.RequireSuperadmin)
+			r.Post("/content/publish", handler.Publish(buildHookURL))
 			r.Put("/content/hero", c.ReplaceHero)
 			r.Post("/content/{collection}", c.Create)
 			r.Put("/content/{collection}/order", c.Reorder)

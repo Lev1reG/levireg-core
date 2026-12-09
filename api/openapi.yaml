@@ -576,6 +576,26 @@ paths:
         "404": { $ref: "#/components/responses/ContentNotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/publish:
+    post:
+      summary: Publish Content (Superadmin only)
+      description: Calls the Netlify build hook so the static site rebuilds with the current Content. `publish_failed` means the site did not rebuild; the hook URL is not configured, Netlify refused it, or it could not be reached in time.
+      operationId: publishContent
+      tags: [Content]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: "Code `ok`: Netlify accepted the build."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "502":
+          description: "Code `publish_failed`: the site did not rebuild."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
   /api/v1/content/{collection}/order:
     put:
       summary: Reorder a Content collection (Superadmin only)
@@ -941,6 +961,7 @@ components:
         - category_not_found
         - category_in_use
         - content_not_found
+        - publish_failed
         - transaction_not_found
         - wallet_name_taken
         - wallet_not_found

@@ -32,7 +32,7 @@ Run as a sudo user on the VPS unless noted.
    ```bash
    sudo mkdir -p /opt/levireg/console /opt/levireg/migrations && sudo chown -R deploy:deploy /opt/levireg
    ```
-5. `.env`: copy `deploy/.env.example` to `/opt/levireg/.env`, fill in the Neon **direct** connection string (host without `-pooler`, region `ap-southeast-1`), then `chmod 600 /opt/levireg/.env`.
+5. `.env`: copy `deploy/.env.example` to `/opt/levireg/.env`, fill in the Neon **direct** connection string (host without `-pooler`, region `ap-southeast-1`), also set `NETLIFY_BUILD_HOOK_URL` (Netlify site settings → Build hooks; a secret, anyone with the URL can trigger a build; empty makes Publish answer `publish_failed`), then `chmod 600 /opt/levireg/.env`.
 6. DNS: A (and AAAA if any) records for `api.levireg.dev` and `console.levireg.dev` pointing at the VPS. Caddy gets certificates on first start; it needs both records live and ports 80/443 open.
 7. CI SSH key, on your laptop:
    ```bash
