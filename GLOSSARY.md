@@ -121,7 +121,7 @@ For one User and one Transaction date: total Income, total Expense and their dif
 _Avoid_: daily activity, aktivitas, daily recap
 
 **Content**:
-Everything shown on the public personal website that a Superadmin manages: the Hero, Work experiences, Education, Projects and Milestones. Anyone may read it; only a Superadmin may change it.
+Everything shown on the public personal website that a Superadmin manages: the Hero, Work experiences, Education, Projects, Milestones and Blogs. Anyone may read it, except a Draft Blog; only a Superadmin may change it.
 _Avoid_: data, CMS data, page content
 
 **Hero**:
@@ -156,10 +156,38 @@ _Avoid_: timeline, history
 Free text describing when a Work experience, Education or Milestone happened, written as it should appear (e.g. "December 2023 - Present"). Never used for ordering.
 _Avoid_: date range, start/end date
 
+**Blog**:
+One piece of personal writing in English, in Markdown: title, TL;DR, Tags and an optional cover image. Is either **Draft** or **Ready**.
+_Avoid_: article, post, blog (for the whole collection; say "Blogs")
+
+**TL;DR**:
+The short summary of a Blog, shown wherever the Blog is listed or shared.
+_Avoid_: summary, excerpt, description
+
+**Draft**:
+A Blog that a Publish leaves out of the website. Only a Superadmin can read it.
+_Avoid_: unpublished, private, hidden
+
+**Ready**:
+A Blog that the next Publish shows on the website. Being Ready does not mean it is already visible there.
+_Avoid_: published, live, public
+
+**Tag**:
+A free-text label on a Blog naming what it is about. Unrelated to a budget Category.
+_Avoid_: category, topic, keyword
+
+**Image**:
+A picture file a Superadmin uploaded, reachable by anyone at its own address. Not Content itself: a Blog uses it by pointing at that address.
+_Avoid_: asset, media, attachment
+
+**Unused Image**:
+An Image that no Blog, Draft or Ready, points at. Eventually removed for good.
+_Avoid_: orphan, dangling image
+
 **Publish**:
-A Superadmin asking for the public website to be rebuilt so it shows the current Content. Changes to Content are invisible on the website until the next Publish. There is no draft: Content is always what the next Publish shows. A Publish counts once Netlify accepts the rebuild request, even if the build later fails.
+A Superadmin asking for the public website to be rebuilt so it shows the current Content. Changes to Content are invisible on the website until the next Publish. Only a Blog can be held back, by being a Draft; all other Content is always what the next Publish shows. A Publish counts once Netlify accepts the rebuild request, even if the build later fails.
 _Avoid_: deploy, release, sync
 
 **Unpublished changes**:
-Whether Content has changed since the last Publish. Any change counts, even one later undone by hand. Before the first Publish, there are always Unpublished changes. Never blocks a Publish.
+Whether Content has changed since the last Publish. Any change counts, even one later undone by hand, except a change to a Blog that is a Draft before and after it. Before the first Publish, there are always Unpublished changes. Never blocks a Publish.
 _Avoid_: dirty, draft, pending changes, out of sync
