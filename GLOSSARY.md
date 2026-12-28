@@ -176,13 +176,13 @@ _Avoid_: published, live, public
 A free-text label on a Blog naming what it is about. Unrelated to a budget Category.
 _Avoid_: category, topic, keyword
 
-**Image**:
-A picture file a Superadmin uploaded, reachable by anyone at its own address. Not Content itself: a Blog uses it by pointing at that address.
-_Avoid_: asset, media, attachment
+**Attachment**:
+A file a Superadmin uploaded, always a picture for now, reachable by anyone at its own address. Not Content itself: a Blog uses it by pointing at that address.
+_Avoid_: image (for the uploaded file), asset, media
 
-**Unused Image**:
-An Image that no Blog, Draft or Ready, points at. Eventually removed for good.
-_Avoid_: orphan, dangling image
+**Unused Attachment**:
+An Attachment that no Blog, Draft or Ready, points at. Eventually removed for good.
+_Avoid_: orphan, dangling file
 
 **Publish**:
 A Superadmin asking for the public website to be rebuilt so it shows the current Content. Changes to Content are invisible on the website until the next Publish. Only a Blog can be held back, by being a Draft; all other Content is always what the next Publish shows. A Publish counts once Netlify accepts the rebuild request, even if the build later fails.
