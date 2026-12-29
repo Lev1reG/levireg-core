@@ -60,7 +60,7 @@ func main() {
 
 	go auth.Sessions{Q: db.New(pool)}.PurgeExpired(ctx, log, time.Hour)
 
-	srv := server.New(log, net.JoinHostPort("", cfg.Port), pool, cfg.AllowedOrigins, cfg.NetlifyBuildHookURL)
+	srv := server.New(log, net.JoinHostPort("", cfg.Port), pool, cfg.AllowedOrigins, cfg.NetlifyBuildHookURL, cfg.R2)
 
 	go func() {
 		log.Info("server listening", zap.String("addr", srv.Addr))

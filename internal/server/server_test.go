@@ -7,10 +7,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
+
+	"github.com/Lev1reG/levireg-core/internal/storage"
 )
 
 func TestHealthz(t *testing.T) {
-	srv := New(zap.NewNop(), ":0", (*pgxpool.Pool)(nil), nil, "") // healthz never touches the pool
+	srv := New(zap.NewNop(), ":0", (*pgxpool.Pool)(nil), nil, "", storage.R2{}) // healthz never touches the pool
 
 	rec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))

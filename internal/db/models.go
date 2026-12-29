@@ -8,6 +8,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AttachmentAttachment struct {
+	Key         string
+	UploadedAt  pgtype.Timestamptz
+	UnusedSince pgtype.Timestamptz
+}
+
 type AuthSession struct {
 	TokenHash []byte
 	Username  string

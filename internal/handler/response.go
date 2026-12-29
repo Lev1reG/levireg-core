@@ -30,6 +30,7 @@ const (
 	CodeContentNotFound     = "content_not_found"
 	CodePublishFailed       = "publish_failed"
 	CodeSlugTaken           = "slug_taken"
+	CodeUploadFailed        = "upload_failed"
 )
 
 // Envelope is the shape of every /api/v1 response. Code is the stable contract

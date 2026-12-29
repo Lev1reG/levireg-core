@@ -20,6 +20,7 @@ import (
 	"github.com/Lev1reG/levireg-core/internal/auth"
 	"github.com/Lev1reG/levireg-core/internal/db"
 	"github.com/Lev1reG/levireg-core/internal/handler"
+	"github.com/Lev1reG/levireg-core/internal/storage"
 )
 
 // Needs the compose Postgres with migrations applied (make up migrate-up);
@@ -56,7 +57,7 @@ func newEnv(t *testing.T) *testEnv { return newEnvHook(t, "") }
 
 func newEnvHook(t *testing.T, hookURL string) *testEnv {
 	pool := testPool(t)
-	return &testEnv{t: t, h: New(zap.NewNop(), ":0", pool, nil, hookURL).Handler, pool: pool}
+	return &testEnv{t: t, h: New(zap.NewNop(), ":0", pool, nil, hookURL, storage.R2{}).Handler, pool: pool}
 }
 
 func (e *testEnv) seed(username, role string, approved bool) {

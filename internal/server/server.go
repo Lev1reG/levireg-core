@@ -12,6 +12,7 @@ import (
 	"github.com/Lev1reG/levireg-core/internal/db"
 	"github.com/Lev1reG/levireg-core/internal/handler"
 	"github.com/Lev1reG/levireg-core/internal/logger"
+	"github.com/Lev1reG/levireg-core/internal/storage"
 )
 
 // DB is what the server needs from the database; *pgxpool.Pool satisfies it.
@@ -21,7 +22,7 @@ type DB interface {
 }
 
 // origins are the browser origins allowed to call /api/v1 with credentials.
-func New(log *zap.Logger, addr string, pool DB, origins []string, buildHookURL string) *http.Server {
+func New(log *zap.Logger, addr string, pool DB, origins []string, buildHookURL string, r2 storage.R2) *http.Server {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	// nginx on the same host sets X-Real-IP; trust it only from loopback.
@@ -92,6 +93,7 @@ func New(log *zap.Logger, addr string, pool DB, origins []string, buildHookURL s
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(a.Require, handler.RequireSuperadmin)
+			r.Post("/attachments", handler.UploadAttachment(q, r2))
 			r.Post("/users", a.CreateUser)
 			r.Get("/users", a.ListUsers)
 			r.Post("/users/{username}/approve", a.Approve)

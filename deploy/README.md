@@ -54,7 +54,13 @@ Run as a sudo user on the VPS unless noted.
 
    `GITHUB_TOKEN` covers GHCR; no extra secret needed.
 9. Push to `main` (or run the workflow manually) for the first deploy, then check `curl https://api.levireg.dev/readyz`.
-10. First Superadmin, on the VPS:
+10. Attachments (Cloudflare R2, `docs/adr/0010-attachments-in-r2-with-delayed-cleanup.md`); can be done later, only upload fails without it:
+    1. Move the `levireg.dev` nameservers from name.com to Cloudflare. Copy **every** existing DNS record first (website, `api`, `console`, email).
+    2. R2 → create a bucket (use a separate one for development).
+    3. Bucket → Settings → Custom domains → connect `assets.levireg.dev`. For a development bucket, enable its `r2.dev` URL instead.
+    4. R2 → Manage API tokens → create one with **Object Read & Write**, limited to that bucket.
+    5. Put `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_PUBLIC_BASE_URL=https://assets.levireg.dev` in `.env` (see `deploy/.env.example`), then `docker compose up -d api`.
+11. First Superadmin, on the VPS:
     ```bash
     cd /opt/levireg && docker compose run --rm -i api create-superadmin -username u -email e -name n
     ```

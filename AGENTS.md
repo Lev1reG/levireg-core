@@ -1,6 +1,6 @@
 # levireg-core
 
-Backend service for the personal website (`personal-website-static` is the frontend repo, a sibling directory). Go + chi router + zap logger, single binary. PostgreSQL via pgx + sqlc (see `docs/adr/0002-postgres-pgx-sqlc.md`), no other third-party services yet.
+Backend service for the personal website (`personal-website-static` is the frontend repo, a sibling directory). Go + chi router + zap logger, single binary. PostgreSQL via pgx + sqlc (see `docs/adr/0002-postgres-pgx-sqlc.md`), Cloudflare R2 for Attachments (ADR 0010).
 
 ## Commands
 
@@ -30,6 +30,7 @@ make test-v PKG=./internal/server/ RUN=TestHealthz   # single test
 - `internal/server` — router assembly and `http.Server` timeouts; `New()` returns the server so tests exercise `srv.Handler` directly.
 - `internal/handler` — HTTP handlers, auth middleware (`Require`, `RequireSuperadmin`), login rate limit, response codes (constants in `response.go`).
 - `internal/auth` — argon2id passwords, user validation/creation, session token generation and hashing.
+- `internal/storage` — Cloudflare R2 client (SigV4 over `net/http`).
 - `internal/db` — sqlc-generated code. `db/migrations` and `db/queries` hold the SQL.
 
 ## Conventions

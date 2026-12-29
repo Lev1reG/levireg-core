@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
+
+	"github.com/Lev1reG/levireg-core/internal/storage"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Lev1reG/levireg-core/api"
@@ -48,7 +50,7 @@ func TestSpecMatchesRoutes(t *testing.T) {
 		}
 	}
 
-	srv := New(zap.NewNop(), ":0", (*pgxpool.Pool)(nil), nil, "")
+	srv := New(zap.NewNop(), ":0", (*pgxpool.Pool)(nil), nil, "", storage.R2{})
 	err := chi.Walk(srv.Handler.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if route == "/docs" || route == "/openapi.yaml" {
 			return nil

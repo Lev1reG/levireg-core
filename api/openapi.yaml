@@ -1105,6 +1105,49 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/TransactionNotFound" }
         "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/attachments:
+    post:
+      summary: Upload an Attachment (Superadmin only)
+      description: Stores one picture and returns its public address. The body is `multipart/form-data` with a single part `file`, at most 5 MB, in JPEG, PNG, WebP or GIF. The type is decided from the file's bytes, not its name or declared type; SVG is refused. `upload_failed` means storage is not configured, could not be reached or refused the file.
+      operationId: uploadAttachment
+      tags: [Attachments]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Envelope" }
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [url]
+                        properties:
+                          url: { type: string, format: uri }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502":
+          description: "Code `upload_failed`: the file was not stored."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+
 components:
   securitySchemes:
     session:
@@ -1137,6 +1180,7 @@ components:
         - publish_failed
         - slug_taken
         - transaction_not_found
+        - upload_failed
         - wallet_name_taken
         - wallet_not_found
         - wallet_in_use
