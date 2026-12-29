@@ -14,10 +14,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
-	"github.com/Lev1reG/levireg-core/internal/storage"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Lev1reG/levireg-core/api"
+	"github.com/Lev1reG/levireg-core/internal/storage"
 )
 
 type spec struct {

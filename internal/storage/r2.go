@@ -21,12 +21,6 @@ type R2 struct {
 	Endpoint, Bucket, AccessKeyID, SecretAccessKey, PublicBaseURL string
 }
 
-var client = &http.Client{
-	Timeout: time.Minute,
-	// A redirect is a refusal: the signature is bound to this host and path.
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
-
 func (c R2) Configured() bool {
 	return c.Endpoint != "" && c.Bucket != "" && c.AccessKeyID != "" && c.SecretAccessKey != "" && c.PublicBaseURL != ""
 }
@@ -39,9 +33,6 @@ func (c R2) URL(key string) string {
 // Put stores an immutable object. key must be URL-safe. Errors never carry
 // credentials: the response body is dropped because R2 echoes the key id in it.
 func (c R2) Put(ctx context.Context, key, contentType string, body []byte) error {
-	if !c.Configured() {
-		return errors.New("R2 is not configured")
-	}
 	url := strings.TrimSuffix(c.Endpoint, "/") + "/" + c.Bucket + "/" + key
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(body))
 	if err != nil {
@@ -55,6 +46,11 @@ func (c R2) Put(ctx context.Context, key, contentType string, body []byte) error
 	creds := aws.Credentials{AccessKeyID: c.AccessKeyID, SecretAccessKey: c.SecretAccessKey}
 	if err := v4.NewSigner().SignHTTP(ctx, creds, req, hash, "s3", "auto", time.Now()); err != nil {
 		return fmt.Errorf("sign: %w", err)
+	}
+	client := &http.Client{
+		Timeout: time.Minute,
+		// A redirect is a refusal: the signature is bound to this host and path.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(req)
 	if err != nil {

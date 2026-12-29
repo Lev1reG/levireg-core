@@ -57,6 +57,8 @@ func newR2Env(t *testing.T, status int) (*testEnv, *fakeR2, storage.R2) {
 		f.objects = append(f.objects, object{r.Method + " " + r.URL.Path, r.Header, body, recorded})
 		f.mu.Unlock()
 		w.WriteHeader(status)
+		// R2 echoes the key id in its error bodies.
+		_, _ = io.WriteString(w, "<Error><AWSAccessKeyId>AKIDEXAMPLE</AWSAccessKeyId></Error>")
 	}))
 	t.Cleanup(s.Close)
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM attachment.attachments") })
@@ -221,6 +223,27 @@ func TestUploadAttachmentSlowConnection(t *testing.T) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 201 {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+}
+
+// A recorder cannot show whether the client gets the answer while still sending.
+func TestUploadAttachmentFarTooBigOverTheNetwork(t *testing.T) {
+	e, _, _ := newR2Env(t, 200)
+	root := superadmin(e)
+	s := httptest.NewServer(e.h)
+	defer s.Close()
+
+	body, ct := form("file", "a.png", append(bytes.Clone(png), make([]byte, 30<<20)...))
+	req, _ := http.NewRequest("POST", s.URL+attachmentsPath, body)
+	req.Header.Set("Content-Type", ct)
+	req.AddCookie(&http.Cookie{Name: handler.SessionCookie, Value: root})
+	res, err := s.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 422 {
 		t.Fatalf("status = %d", res.StatusCode)
 	}
 }
