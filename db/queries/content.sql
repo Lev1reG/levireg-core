@@ -128,3 +128,37 @@ SELECT version, published_version, changed_at, published_at FROM content.publish
 
 -- name: MarkPublished :exec
 UPDATE content.publish_state SET published_version = GREATEST(published_version, $1), published_at = now();
+
+-- name: CreateBlog :one
+INSERT INTO content.blogs (slug, title, tldr, body, tags, cover_image_url, cover_image_alt, reading_minutes, published_on)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING *;
+
+-- name: GetBlog :one
+SELECT * FROM content.blogs WHERE id = $1;
+
+-- name: UpdateBlog :one
+UPDATE content.blogs
+SET slug = $2, title = $3, tldr = $4, body = $5, tags = $6, cover_image_url = $7,
+    cover_image_alt = $8, reading_minutes = $9, published_on = $10, status = $11,
+    first_ready_at = CASE WHEN $11 = 'ready' THEN COALESCE(first_ready_at, now()) ELSE first_ready_at END,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: DeleteBlog :execrows
+DELETE FROM content.blogs WHERE id = $1;
+
+-- name: ListReadyBlogs :many
+SELECT * FROM content.blogs WHERE status = 'ready'
+ORDER BY published_on DESC, first_ready_at DESC, id;
+
+-- name: ListManagedBlogs :many
+-- body is blanked, not omitted, so rows convert to the table model.
+SELECT id, slug, title, tldr, ''::text AS body, tags, cover_image_url, cover_image_alt,
+    reading_minutes, published_on, status, first_ready_at, created_at, updated_at
+FROM content.blogs ORDER BY updated_at DESC, id
+LIMIT sqlc.arg(page_limit)::int OFFSET sqlc.arg(page_offset)::bigint;
+
+-- name: CountBlogs :one
+SELECT count(*) FROM content.blogs;

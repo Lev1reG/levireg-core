@@ -516,6 +516,158 @@ paths:
                     properties:
                       data: { type: array, items: { $ref: "#/components/schemas/Milestone" } }
         "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/blogs:
+    get:
+      summary: List Ready Blogs
+      description: All Ready Blogs with bodies, not paginated, newest `published_on` first (ties broken by the later first-Ready time). Drafts never appear. No Session needed.
+      operationId: listBlogs
+      tags: [Content]
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/Blog" } }
+        "500": { $ref: "#/components/responses/InternalError" }
+    post:
+      summary: Create a Blog (Superadmin only)
+      description: Creates a Draft; only `title` is required and `status` is not accepted. An omitted `slug` is derived from the title, and a title with nothing usable gives a Field error on `slug`. No suffix is added to a taken slug. Request bodies are limited to 1 MiB.
+      operationId: createBlog
+      tags: [Content]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BlogInput" }
+      responses:
+        "201":
+          description: "Code `ok` with the new Draft."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ManagedBlog" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "Code `slug_taken`: the slug, sent or derived, is already used."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/blogs/manage:
+    get:
+      summary: List all Blogs (Superadmin only)
+      description: Draft and Ready, without `body`, most recently updated first.
+      operationId: listManagedBlogs
+      tags: [Content]
+      security: [{ session: [] }]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: "Code `ok` with Pagination meta."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: "#/components/schemas/ManagedBlog" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /api/v1/content/blogs/{id}:
+    get:
+      summary: Read one Blog (Superadmin only)
+      description: Draft or Ready, with its body.
+      operationId: getBlog
+      tags: [Content]
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ManagedBlog" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    patch:
+      summary: Partially update a Blog (Superadmin only)
+      description: Only the sent fields change; at least one is required, unknown fields give `bad_request` and an explicit `null` is a Field error. `""` clears `tldr`, `body` and the cover fields, `[]` clears `tags`. A Blog that would be Ready after the change needs `tldr`, `body`, `reading_minutes` and, with a cover, `cover_image_alt`. `slug` cannot change once the Blog has ever been Ready. `published_on` defaults to today in Asia/Jakarta when first Ready and is kept after a return to Draft. Request bodies are limited to 1 MiB.
+      operationId: updateBlog
+      tags: [Content]
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BlogInput" }
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ManagedBlog" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "409":
+          description: "Code `slug_taken`: the slug is already used."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      summary: Permanently delete a Blog (Superadmin only)
+      description: Frees its slug.
+      operationId: deleteBlog
+      tags: [Content]
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: "Code `ok`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ContentNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
   /api/v1/content/hero:
     put:
       summary: Replace the Hero (Superadmin only)
@@ -579,7 +731,7 @@ paths:
   /api/v1/content/publish:
     get:
       summary: Unpublished changes (Superadmin only)
-      description: Whether Content changed since the last Publish. Any Content write counts, even one later undone by hand. Before the first Publish, `unpublished_changes` is always true. Never blocks a Publish.
+      description: Whether Content changed since the last Publish. Any Content write counts, even one later undone by hand, except a write to a Blog that is a Draft before and after it. Before the first Publish, `unpublished_changes` is always true. Never blocks a Publish.
       operationId: getPublishStatus
       tags: [Content]
       security: [{ session: [] }]
@@ -983,6 +1135,7 @@ components:
         - category_in_use
         - content_not_found
         - publish_failed
+        - slug_taken
         - transaction_not_found
         - wallet_name_taken
         - wallet_not_found
@@ -1077,6 +1230,44 @@ components:
         link: { type: string, description: "Absolute http(s) URL. `\"\"` means no link (clears it on PATCH)." }
         employment_type: { type: string, enum: [Full-Time, Part-Time, Internship, Contract, Freelance] }
         technologies: { type: array, minItems: 1, items: { type: string, minLength: 1 } }
+    Blog:
+      type: object
+      required: [id, slug, title, tldr, tags, cover_image_url, cover_image_alt, reading_minutes, published_on, status]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        title: { type: string }
+        tldr: { type: string }
+        body: { type: string, description: Markdown as written. Omitted only in the managed list. }
+        tags: { type: array, items: { type: string } }
+        cover_image_url: { type: [string, "null"] }
+        cover_image_alt: { type: [string, "null"] }
+        reading_minutes: { type: [integer, "null"] }
+        published_on: { type: [string, "null"], format: date }
+        status: { type: string, enum: [draft, ready] }
+    ManagedBlog:
+      allOf:
+        - $ref: "#/components/schemas/Blog"
+        - type: object
+          required: [slug_locked, created_at, updated_at]
+          properties:
+            slug_locked: { type: boolean }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    BlogInput:
+      type: object
+      description: Create needs `title`; PATCH needs at least one field.
+      properties:
+        title: { type: string, minLength: 1 }
+        slug: { type: string, maxLength: 200, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" }
+        tldr: { type: string }
+        body: { type: string }
+        tags: { type: array, items: { type: string, minLength: 1 } }
+        cover_image_url: { type: string, description: "Absolute http(s) URL, or `\"\"` for none." }
+        cover_image_alt: { type: string }
+        reading_minutes: { type: integer, minimum: 1 }
+        published_on: { type: string, format: date }
+        status: { type: string, enum: [draft, ready], description: PATCH only. }
     Content:
       type: object
       required: [hero, work_experiences, education, projects, journey]

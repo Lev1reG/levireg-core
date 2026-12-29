@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -15,6 +16,10 @@ import (
 type Content struct {
 	Q       *db.Queries
 	writers map[string]writer // set by NewContent
+	// blogMu serialises Blog writes, so the rules are checked against the row
+	// being replaced. shortcut: process-local, like resource.mu; use SELECT FOR
+	// UPDATE in a tx if the backend ever runs replicated.
+	blogMu *sync.Mutex
 }
 
 // HeroJSON is the public shape of the Hero.

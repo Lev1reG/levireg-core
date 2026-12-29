@@ -48,9 +48,12 @@ const errNUL = "must not contain NUL characters"
 
 func hasNUL(s string) bool { return strings.IndexByte(s, 0) >= 0 }
 
-// link trims *p and requires an absolute http(s) URL; omitted is fine. An
+// link is url for the "link" field.
+func (f fields) link(p **string) { f.url("link", p) }
+
+// url trims *p and requires an absolute http(s) URL; omitted is fine. An
 // empty string means "no link": it is dropped on create and clears on PATCH.
-func (f fields) link(p **string) {
+func (f fields) url(name string, p **string) {
 	s := *p
 	if s == nil {
 		return
@@ -62,9 +65,9 @@ func (f fields) link(p **string) {
 		return
 	}
 	if u, err := url.Parse(*s); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		f.errs["link"] = "must be an absolute http(s) URL"
+		f.errs[name] = "must be an absolute http(s) URL"
 	} else if hasNUL(*s) {
-		f.errs["link"] = errNUL
+		f.errs[name] = errNUL
 	}
 }
 
@@ -177,12 +180,10 @@ func contentNotFound(w http.ResponseWriter) {
 	WriteError(w, http.StatusNotFound, CodeContentNotFound, "content item not found", nil)
 }
 
-// body decodes strictly: unknown fields and trailing data are 400, an explicit
-// null is a Field error (so it can't pass for "omitted"), and a PATCH must
-// send at least one field.
-func (x resource[B, R]) body(w http.ResponseWriter, r *http.Request, create bool) (b B, ok bool) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<16))
-	var sent map[string]json.RawMessage
+// decodeBody decodes strictly: unknown fields and trailing data are 400. sent
+// holds the raw fields, so callers can tell omitted from null.
+func decodeBody[B any](w http.ResponseWriter, r *http.Request, limit int64) (b B, sent map[string]json.RawMessage, ok bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err == nil {
 		err = json.Unmarshal(raw, &sent)
 	}
@@ -193,23 +194,37 @@ func (x resource[B, R]) body(w http.ResponseWriter, r *http.Request, create bool
 	}
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, CodeBadRequest, "invalid JSON body: "+err.Error(), nil)
-		return b, false
+		return b, sent, false
 	}
-	f := fields{errs: map[string]string{}, create: create}
-	x.validate(&b, f)
+	return b, sent, true
+}
+
+// check refuses an explicit null (so it can't pass for "omitted") and a PATCH
+// with no field, then writes the collected Field errors, if any.
+func (f fields) check(w http.ResponseWriter, sent map[string]json.RawMessage) bool {
 	for k, v := range sent {
 		if string(v) == "null" {
 			f.errs[k] = "must not be null"
 		}
 	}
-	if !create && len(sent) == 0 {
+	if !f.create && len(sent) == 0 {
 		f.errs["body"] = "must send at least one field"
 	}
 	if len(f.errs) > 0 {
 		WriteError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "invalid content item", f.errs)
+		return false
+	}
+	return true
+}
+
+func (x resource[B, R]) body(w http.ResponseWriter, r *http.Request, create bool) (B, bool) {
+	b, sent, ok := decodeBody[B](w, r, 1<<16)
+	if !ok {
 		return b, false
 	}
-	return b, true
+	f := fields{errs: map[string]string{}, create: create}
+	x.validate(&b, f)
+	return b, f.check(w, sent)
 }
 
 func (x resource[B, R]) Create(w http.ResponseWriter, r *http.Request) {
@@ -328,7 +343,7 @@ func (x resource[B, R]) Reorder(w http.ResponseWriter, r *http.Request) {
 // NewContent builds the Content handlers; the write resources (and their
 // create locks) live as long as the handler.
 func NewContent(q *db.Queries) Content {
-	return Content{Q: q, writers: writers(q)}
+	return Content{Q: q, writers: writers(q), blogMu: new(sync.Mutex)}
 }
 
 // writers maps the {collection} path segment to its write handlers.

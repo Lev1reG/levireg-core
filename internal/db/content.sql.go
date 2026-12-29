@@ -11,6 +11,67 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countBlogs = `-- name: CountBlogs :one
+SELECT count(*) FROM content.blogs
+`
+
+func (q *Queries) CountBlogs(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countBlogs)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createBlog = `-- name: CreateBlog :one
+INSERT INTO content.blogs (slug, title, tldr, body, tags, cover_image_url, cover_image_alt, reading_minutes, published_on)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, slug, title, tldr, body, tags, cover_image_url, cover_image_alt, reading_minutes, published_on, status, first_ready_at, created_at, updated_at
+`
+
+type CreateBlogParams struct {
+	Slug           string
+	Title          string
+	Tldr           string
+	Body           string
+	Tags           []string
+	CoverImageUrl  string
+	CoverImageAlt  string
+	ReadingMinutes pgtype.Int4
+	PublishedOn    pgtype.Date
+}
+
+func (q *Queries) CreateBlog(ctx context.Context, arg CreateBlogParams) (ContentBlog, error) {
+	row := q.db.QueryRow(ctx, createBlog,
+		arg.Slug,
+		arg.Title,
+		arg.Tldr,
+		arg.Body,
+		arg.Tags,
+		arg.CoverImageUrl,
+		arg.CoverImageAlt,
+		arg.ReadingMinutes,
+		arg.PublishedOn,
+	)
+	var i ContentBlog
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Tldr,
+		&i.Body,
+		&i.Tags,
+		&i.CoverImageUrl,
+		&i.CoverImageAlt,
+		&i.ReadingMinutes,
+		&i.PublishedOn,
+		&i.Status,
+		&i.FirstReadyAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createEducation = `-- name: CreateEducation :one
 INSERT INTO content.education (sort_position, university, degree, period, link)
 VALUES ((SELECT COALESCE(MAX(sort_position), -1) + 1 FROM content.education), $1, $2, $3, $4)
@@ -167,6 +228,18 @@ func (q *Queries) CreateWorkExperience(ctx context.Context, arg CreateWorkExperi
 	return i, err
 }
 
+const deleteBlog = `-- name: DeleteBlog :execrows
+DELETE FROM content.blogs WHERE id = $1
+`
+
+func (q *Queries) DeleteBlog(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteBlog, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteEducation = `-- name: DeleteEducation :execrows
 DELETE FROM content.education WHERE id = $1
 `
@@ -213,6 +286,32 @@ func (q *Queries) DeleteWorkExperience(ctx context.Context, id pgtype.UUID) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getBlog = `-- name: GetBlog :one
+SELECT id, slug, title, tldr, body, tags, cover_image_url, cover_image_alt, reading_minutes, published_on, status, first_ready_at, created_at, updated_at FROM content.blogs WHERE id = $1
+`
+
+func (q *Queries) GetBlog(ctx context.Context, id pgtype.UUID) (ContentBlog, error) {
+	row := q.db.QueryRow(ctx, getBlog, id)
+	var i ContentBlog
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Tldr,
+		&i.Body,
+		&i.Tags,
+		&i.CoverImageUrl,
+		&i.CoverImageAlt,
+		&i.ReadingMinutes,
+		&i.PublishedOn,
+		&i.Status,
+		&i.FirstReadyAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getHero = `-- name: GetHero :one
@@ -310,6 +409,71 @@ func (q *Queries) ListEducationIDs(ctx context.Context) ([]pgtype.UUID, error) {
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listManagedBlogs = `-- name: ListManagedBlogs :many
+SELECT id, slug, title, tldr, ''::text AS body, tags, cover_image_url, cover_image_alt,
+    reading_minutes, published_on, status, first_ready_at, created_at, updated_at
+FROM content.blogs ORDER BY updated_at DESC, id
+LIMIT $2::int OFFSET $1::bigint
+`
+
+type ListManagedBlogsParams struct {
+	PageOffset int64
+	PageLimit  int32
+}
+
+type ListManagedBlogsRow struct {
+	ID             pgtype.UUID
+	Slug           string
+	Title          string
+	Tldr           string
+	Body           string
+	Tags           []string
+	CoverImageUrl  string
+	CoverImageAlt  string
+	ReadingMinutes pgtype.Int4
+	PublishedOn    pgtype.Date
+	Status         string
+	FirstReadyAt   pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+// body is blanked, not omitted, so rows convert to the table model.
+func (q *Queries) ListManagedBlogs(ctx context.Context, arg ListManagedBlogsParams) ([]ListManagedBlogsRow, error) {
+	rows, err := q.db.Query(ctx, listManagedBlogs, arg.PageOffset, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListManagedBlogsRow
+	for rows.Next() {
+		var i ListManagedBlogsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.Tldr,
+			&i.Body,
+			&i.Tags,
+			&i.CoverImageUrl,
+			&i.CoverImageAlt,
+			&i.ReadingMinutes,
+			&i.PublishedOn,
+			&i.Status,
+			&i.FirstReadyAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -434,6 +598,46 @@ func (q *Queries) ListProjectsIDs(ctx context.Context) ([]pgtype.UUID, error) {
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadyBlogs = `-- name: ListReadyBlogs :many
+SELECT id, slug, title, tldr, body, tags, cover_image_url, cover_image_alt, reading_minutes, published_on, status, first_ready_at, created_at, updated_at FROM content.blogs WHERE status = 'ready'
+ORDER BY published_on DESC, first_ready_at DESC, id
+`
+
+func (q *Queries) ListReadyBlogs(ctx context.Context) ([]ContentBlog, error) {
+	rows, err := q.db.Query(ctx, listReadyBlogs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ContentBlog
+	for rows.Next() {
+		var i ContentBlog
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.Tldr,
+			&i.Body,
+			&i.Tags,
+			&i.CoverImageUrl,
+			&i.CoverImageAlt,
+			&i.ReadingMinutes,
+			&i.PublishedOn,
+			&i.Status,
+			&i.FirstReadyAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -577,6 +781,64 @@ func (q *Queries) ReplaceHero(ctx context.Context, arg ReplaceHeroParams) (Repla
 	row := q.db.QueryRow(ctx, replaceHero, arg.Phrases, arg.Description)
 	var i ReplaceHeroRow
 	err := row.Scan(&i.Phrases, &i.Description)
+	return i, err
+}
+
+const updateBlog = `-- name: UpdateBlog :one
+UPDATE content.blogs
+SET slug = $2, title = $3, tldr = $4, body = $5, tags = $6, cover_image_url = $7,
+    cover_image_alt = $8, reading_minutes = $9, published_on = $10, status = $11,
+    first_ready_at = CASE WHEN $11 = 'ready' THEN COALESCE(first_ready_at, now()) ELSE first_ready_at END,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, slug, title, tldr, body, tags, cover_image_url, cover_image_alt, reading_minutes, published_on, status, first_ready_at, created_at, updated_at
+`
+
+type UpdateBlogParams struct {
+	ID             pgtype.UUID
+	Slug           string
+	Title          string
+	Tldr           string
+	Body           string
+	Tags           []string
+	CoverImageUrl  string
+	CoverImageAlt  string
+	ReadingMinutes pgtype.Int4
+	PublishedOn    pgtype.Date
+	Status         string
+}
+
+func (q *Queries) UpdateBlog(ctx context.Context, arg UpdateBlogParams) (ContentBlog, error) {
+	row := q.db.QueryRow(ctx, updateBlog,
+		arg.ID,
+		arg.Slug,
+		arg.Title,
+		arg.Tldr,
+		arg.Body,
+		arg.Tags,
+		arg.CoverImageUrl,
+		arg.CoverImageAlt,
+		arg.ReadingMinutes,
+		arg.PublishedOn,
+		arg.Status,
+	)
+	var i ContentBlog
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Tldr,
+		&i.Body,
+		&i.Tags,
+		&i.CoverImageUrl,
+		&i.CoverImageAlt,
+		&i.ReadingMinutes,
+		&i.PublishedOn,
+		&i.Status,
+		&i.FirstReadyAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 

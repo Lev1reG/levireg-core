@@ -66,6 +66,23 @@ type BudgetWalletBalance struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type ContentBlog struct {
+	ID             pgtype.UUID
+	Slug           string
+	Title          string
+	Tldr           string
+	Body           string
+	Tags           []string
+	CoverImageUrl  string
+	CoverImageAlt  string
+	ReadingMinutes pgtype.Int4
+	PublishedOn    pgtype.Date
+	Status         string
+	FirstReadyAt   pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type ContentEducation struct {
 	ID           pgtype.UUID
 	SortPosition int32

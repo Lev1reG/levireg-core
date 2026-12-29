@@ -29,6 +29,7 @@ const (
 	CodeWalletInUse         = "wallet_in_use"
 	CodeContentNotFound     = "content_not_found"
 	CodePublishFailed       = "publish_failed"
+	CodeSlugTaken           = "slug_taken"
 )
 
 // Envelope is the shape of every /api/v1 response. Code is the stable contract
