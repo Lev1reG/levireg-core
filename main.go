@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
+	"github.com/Lev1reG/levireg-core/internal/attachment"
 	"github.com/Lev1reG/levireg-core/internal/auth"
 	"github.com/Lev1reG/levireg-core/internal/config"
 	"github.com/Lev1reG/levireg-core/internal/db"
@@ -59,6 +60,7 @@ func main() {
 	}
 
 	go auth.Sessions{Q: db.New(pool)}.PurgeExpired(ctx, log, time.Hour)
+	go attachment.CleanupEvery(ctx, log, db.New(pool), cfg.R2, 24*time.Hour)
 
 	srv := server.New(log, net.JoinHostPort("", cfg.Port), pool, cfg.AllowedOrigins, cfg.NetlifyBuildHookURL, cfg.R2)
 

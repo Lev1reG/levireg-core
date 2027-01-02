@@ -31,6 +31,7 @@ make test-v PKG=./internal/server/ RUN=TestHealthz   # single test
 - `internal/handler` — HTTP handlers, auth middleware (`Require`, `RequireSuperadmin`), login rate limit, response codes (constants in `response.go`).
 - `internal/auth` — argon2id passwords, user validation/creation, session token generation and hashing.
 - `internal/storage` — Cloudflare R2 client (SigV4 over `net/http`).
+- `internal/attachment` — daily cleanup of Unused Attachments (ADR 0010).
 - `internal/db` — sqlc-generated code. `db/migrations` and `db/queries` hold the SQL.
 
 ## Conventions

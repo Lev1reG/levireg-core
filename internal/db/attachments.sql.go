@@ -17,3 +17,65 @@ func (q *Queries) CreateAttachment(ctx context.Context, key string) error {
 	_, err := q.db.Exec(ctx, createAttachment, key)
 	return err
 }
+
+const deleteAttachment = `-- name: DeleteAttachment :exec
+DELETE FROM attachment.attachments WHERE key = $1
+`
+
+func (q *Queries) DeleteAttachment(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, deleteAttachment, key)
+	return err
+}
+
+const isAttachmentUsed = `-- name: IsAttachmentUsed :one
+SELECT EXISTS (
+    SELECT 1 FROM content.blogs
+    WHERE position($1::text IN body) > 0 OR position($1::text IN cover_image_url) > 0)
+`
+
+func (q *Queries) IsAttachmentUsed(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRow(ctx, isAttachmentUsed, key)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const listExpiredAttachments = `-- name: ListExpiredAttachments :many
+SELECT a.key FROM attachment.attachments a, content.publish_state p
+WHERE a.unused_since <= now() - interval '7 days' AND p.published_at > a.unused_since
+ORDER BY a.unused_since
+`
+
+func (q *Queries) ListExpiredAttachments(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listExpiredAttachments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		items = append(items, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markAttachmentUsage = `-- name: MarkAttachmentUsage :exec
+UPDATE attachment.attachments a
+SET unused_since = CASE WHEN a.unused_since IS NULL THEN now() END
+WHERE (a.unused_since IS NOT NULL) = EXISTS (
+    SELECT 1 FROM content.blogs b
+    WHERE position(a.key IN b.body) > 0 OR position(a.key IN b.cover_image_url) > 0)
+`
+
+// Touches only rows whose state flipped: used again, or newly unused.
+func (q *Queries) MarkAttachmentUsage(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, markAttachmentUsage)
+	return err
+}

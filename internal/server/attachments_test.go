@@ -42,6 +42,7 @@ type object struct {
 type fakeR2 struct {
 	mu      sync.Mutex
 	objects []object
+	failKey string // requests for this key get a 500
 }
 
 func newR2Env(t *testing.T, status int) (*testEnv, *fakeR2, storage.R2) {
@@ -55,8 +56,12 @@ func newR2Env(t *testing.T, status int) (*testEnv, *fakeR2, storage.R2) {
 			path.Base(r.URL.Path)).Scan(&recorded)
 		f.mu.Lock()
 		f.objects = append(f.objects, object{r.Method + " " + r.URL.Path, r.Header, body, recorded})
+		code := status
+		if path.Base(r.URL.Path) == f.failKey {
+			code = http.StatusInternalServerError
+		}
 		f.mu.Unlock()
-		w.WriteHeader(status)
+		w.WriteHeader(code)
 		// R2 echoes the key id in its error bodies.
 		_, _ = io.WriteString(w, "<Error><AWSAccessKeyId>AKIDEXAMPLE</AWSAccessKeyId></Error>")
 	}))
