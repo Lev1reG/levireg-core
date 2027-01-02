@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"go.uber.org/zap"
 
 	"github.com/Lev1reG/levireg-core/internal/db"
@@ -22,7 +23,7 @@ func Cleanup(ctx context.Context, log *zap.Logger, q *db.Queries, r2 storage.R2)
 		log.Error("mark unused attachments failed", zap.Error(err))
 		return
 	}
-	keys, err := q.ListExpiredAttachments(ctx)
+	keys, err := q.ListExpiredAttachments(ctx, pgtype.Text{})
 	if err != nil {
 		log.Error("list expired attachments failed", zap.Error(err))
 		return
@@ -39,9 +40,11 @@ func Cleanup(ctx context.Context, log *zap.Logger, q *db.Queries, r2 storage.R2)
 
 // remove deletes the object before its record, so a failure leaves something to retry.
 func remove(ctx context.Context, q *db.Queries, r2 storage.R2, key string) error {
-	// Checked again: a Blog may have started using it since the list was read.
-	used, err := q.IsAttachmentUsed(ctx, key)
-	if err != nil || used {
+	// Checked again: a Blog may have used it since the list was read (the
+	// keep_used_attachments trigger then restarts its period).
+	// shortcut: a Blog saved during the DELETE below still loses the picture; lock the row if that ever happens.
+	still, err := q.ListExpiredAttachments(ctx, pgtype.Text{String: key, Valid: true})
+	if err != nil || len(still) == 0 {
 		return err
 	}
 	if err := r2.Delete(ctx, key); err != nil {

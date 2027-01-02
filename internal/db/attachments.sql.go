@@ -7,6 +7,8 @@ package db
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createAttachment = `-- name: CreateAttachment :exec
@@ -27,27 +29,16 @@ func (q *Queries) DeleteAttachment(ctx context.Context, key string) error {
 	return err
 }
 
-const isAttachmentUsed = `-- name: IsAttachmentUsed :one
-SELECT EXISTS (
-    SELECT 1 FROM content.blogs
-    WHERE position($1::text IN body) > 0 OR position($1::text IN cover_image_url) > 0)
-`
-
-func (q *Queries) IsAttachmentUsed(ctx context.Context, key string) (bool, error) {
-	row := q.db.QueryRow(ctx, isAttachmentUsed, key)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const listExpiredAttachments = `-- name: ListExpiredAttachments :many
 SELECT a.key FROM attachment.attachments a, content.publish_state p
 WHERE a.unused_since <= now() - interval '7 days' AND p.published_at > a.unused_since
+    AND ($1::text IS NULL OR a.key = $1)
 ORDER BY a.unused_since
 `
 
-func (q *Queries) ListExpiredAttachments(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, listExpiredAttachments)
+// With key set, answers only whether that one is still expired.
+func (q *Queries) ListExpiredAttachments(ctx context.Context, key pgtype.Text) ([]string, error) {
+	rows, err := q.db.Query(ctx, listExpiredAttachments, key)
 	if err != nil {
 		return nil, err
 	}
@@ -70,8 +61,7 @@ const markAttachmentUsage = `-- name: MarkAttachmentUsage :exec
 UPDATE attachment.attachments a
 SET unused_since = CASE WHEN a.unused_since IS NULL THEN now() END
 WHERE (a.unused_since IS NOT NULL) = EXISTS (
-    SELECT 1 FROM content.blogs b
-    WHERE position(a.key IN b.body) > 0 OR position(a.key IN b.cover_image_url) > 0)
+    SELECT 1 FROM content.blogs b WHERE attachment.used_in(a.key, b.body, b.cover_image_url))
 `
 
 // Touches only rows whose state flipped: used again, or newly unused.

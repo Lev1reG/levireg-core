@@ -4,6 +4,7 @@ import (
 	"context"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,8 +86,8 @@ func (c cleanupEnv) deleted() []string {
 	defer c.f.mu.Unlock()
 	var out []string
 	for _, o := range c.f.objects {
-		if len(o.path) > 7 && o.path[:7] == "DELETE " {
-			out = append(out, path.Base(o.path))
+		if p, ok := strings.CutPrefix(o.path, "DELETE "); ok {
+			out = append(out, path.Base(p))
 		}
 	}
 	return out
@@ -157,6 +158,26 @@ func TestCleanupStartsOverAfterReuse(t *testing.T) {
 	c.expire()
 	if c.recorded(u) {
 		t.Fatal("not removed after it expired again")
+	}
+}
+
+// A reuse that lands while earlier deletions are still running also starts over.
+func TestCleanupReuseDuringRun(t *testing.T) {
+	c := newCleanupEnv(t)
+	first, second := c.add(), c.add()
+	id := createBlog(t, c.testEnv, c.root, map[string]any{"title": "cleanup during run"}).ID
+	c.clean()
+	c.age(8)
+	c.exec("UPDATE attachment.attachments SET unused_since = unused_since - interval '1 hour' WHERE key = $1", path.Base(first))
+	c.published(0)
+	c.f.onDelete = func() {
+		for _, body := range []string{second, ""} {
+			c.do("PATCH", blogsPath+"/"+id, c.root, map[string]any{"body": body})
+		}
+	}
+	c.clean()
+	if c.recorded(first) || !c.recorded(second) {
+		t.Fatalf("first recorded=%v second recorded=%v", c.recorded(first), c.recorded(second))
 	}
 }
 

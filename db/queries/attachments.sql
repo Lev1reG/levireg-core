@@ -6,18 +6,14 @@ INSERT INTO attachment.attachments (key) VALUES ($1);
 UPDATE attachment.attachments a
 SET unused_since = CASE WHEN a.unused_since IS NULL THEN now() END
 WHERE (a.unused_since IS NOT NULL) = EXISTS (
-    SELECT 1 FROM content.blogs b
-    WHERE position(a.key IN b.body) > 0 OR position(a.key IN b.cover_image_url) > 0);
+    SELECT 1 FROM content.blogs b WHERE attachment.used_in(a.key, b.body, b.cover_image_url));
 
 -- name: ListExpiredAttachments :many
+-- With key set, answers only whether that one is still expired.
 SELECT a.key FROM attachment.attachments a, content.publish_state p
 WHERE a.unused_since <= now() - interval '7 days' AND p.published_at > a.unused_since
+    AND (sqlc.narg(key)::text IS NULL OR a.key = sqlc.narg(key))
 ORDER BY a.unused_since;
-
--- name: IsAttachmentUsed :one
-SELECT EXISTS (
-    SELECT 1 FROM content.blogs
-    WHERE position(sqlc.arg(key)::text IN body) > 0 OR position(sqlc.arg(key)::text IN cover_image_url) > 0);
 
 -- name: DeleteAttachment :exec
 DELETE FROM attachment.attachments WHERE key = $1;

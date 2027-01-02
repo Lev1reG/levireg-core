@@ -40,9 +40,10 @@ type object struct {
 
 // fakeR2 is an S3-compatible endpoint that answers every PUT with status.
 type fakeR2 struct {
-	mu      sync.Mutex
-	objects []object
-	failKey string // requests for this key get a 500
+	mu       sync.Mutex
+	objects  []object
+	failKey  string // requests for this key get a 500
+	onDelete func() // runs once, during the first DELETE
 }
 
 func newR2Env(t *testing.T, status int) (*testEnv, *fakeR2, storage.R2) {
@@ -60,7 +61,14 @@ func newR2Env(t *testing.T, status int) (*testEnv, *fakeR2, storage.R2) {
 		if path.Base(r.URL.Path) == f.failKey {
 			code = http.StatusInternalServerError
 		}
+		var hook func()
+		if r.Method == http.MethodDelete {
+			hook, f.onDelete = f.onDelete, nil
+		}
 		f.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
 		w.WriteHeader(code)
 		// R2 echoes the key id in its error bodies.
 		_, _ = io.WriteString(w, "<Error><AWSAccessKeyId>AKIDEXAMPLE</AWSAccessKeyId></Error>")
